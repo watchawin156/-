@@ -70,8 +70,8 @@ export function PdfSheetFrame({
   children,
 }: PdfSheetFrameProps) {
   return (
-    <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl shadow-sm overflow-hidden flex flex-col print:border-none print:shadow-none print:rounded-none">
-      <div className="p-2.5 sm:p-6 w-full bg-zinc-100/70 dark:bg-zinc-950/50 print:p-0 print:bg-white">
+    <div className="overflow-hidden flex flex-col print:border-none print:shadow-none print:rounded-none">
+      <div className="w-full print:p-0 print:bg-white">
         <div
           ref={outerRef}
           className={`w-full ${isExpanded || scale >= 1 ? "overflow-x-auto" : "overflow-hidden"} print:overflow-visible`}

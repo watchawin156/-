@@ -10,9 +10,11 @@ interface PDFDocument4Props {
   schoolName: string;
   selectedMonth?: string;
   minRows?: number;
+  isIndividualBilling?: boolean;
+  isUpdated?: boolean;
 }
 
-export const PDFDocument4Page = ({ members, settings, schoolName, selectedMonth, minRows = 12 }: PDFDocument4Props) => {
+export const PDFDocument4Page = ({ members, settings, schoolName, selectedMonth, minRows = 15, isIndividualBilling, isUpdated }: PDFDocument4Props) => {
   const baseMonth = selectedMonth && selectedMonth !== "ทั้งหมด" ? selectedMonth : settings.monthName;
   const activeMonthName = baseMonth || "ตุลาคม";
 
@@ -44,8 +46,14 @@ export const PDFDocument4Page = ({ members, settings, schoolName, selectedMonth,
   return (
     <Page size="A4" orientation="landscape" style={styles.page}>
       <View style={styles.header}>
-        <Text style={styles.title}>บัญชีแสดงรายละเอียดเงินค่าหุ้น รายเดือนและยกมา ปีงบประมาณ {settings.fiscalYear} {schoolName}</Text>
-        <Text style={styles.subtitle}>สวัสดิการออมทรัพย์กลุ่มโรงเรียนปราสาท</Text>
+        <Text style={styles.title}>
+          {isIndividualBilling
+            ? `บัญชีแสดงรายละเอียดเงินค่าหุ้นปีงบประมาณ ${settings.fiscalYear} ${schoolName}${isUpdated ? " (อัพเดท)" : ""}`
+            : `บัญชีแสดงรายละเอียดเงินค่าหุ้น รายเดือนและยกมา ปีงบประมาณ ${settings.fiscalYear} ${schoolName}${isUpdated ? " (อัพเดท)" : ""}`}
+        </Text>
+        <Text style={styles.subtitle}>
+          สวัสดิการออมทรัพย์กลุ่มโรงเรียนปราสาท{isIndividualBilling ? " (สำหรับแจ้งยอดเรียกเก็บ)" : ""}
+        </Text>
       </View>
 
       <View style={styles.table}>

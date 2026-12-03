@@ -23,6 +23,9 @@ import { LoanRatesModal } from "./LoanRatesModal";
 import Dividends from "./Dividends";
 import History from "./History";
 import { PdfSheetFrame, usePdfSheetScale } from "./PdfSheetFrame";
+import { HoldPrintButton } from "./HoldPrintButton";
+import { PDFSignatoriesDocument } from "./PDF";
+import type { HeaderPrintConfig } from "../App";
 
 interface SettingsProps {
   settings: AppSettings;
@@ -39,6 +42,7 @@ interface SettingsProps {
   buildAllMonthPdf?: (monthOverride?: string) => React.ReactElement;
   buildMeetingPackPdf?: (monthOverride?: string) => React.ReactElement;
   buildUpdatedPackPdf?: (monthOverride?: string) => React.ReactElement;
+  registerHeaderPrint?: (config: HeaderPrintConfig | null) => void;
 }
 
 type ActiveSettingsModal = null | "dividends" | "history" | "signatories" | "system";
@@ -58,7 +62,9 @@ export default function Settings({
   buildAllMonthPdf,
   buildMeetingPackPdf,
   buildUpdatedPackPdf,
+  registerHeaderPrint,
 }: SettingsProps) {
+  void registerHeaderPrint;
   const [activeModal, setActiveModal] = useState<ActiveSettingsModal>(null);
   const [isSignatoriesEditorOpen, setIsSignatoriesEditorOpen] = useState(false);
   const [showConfirmReset, setShowConfirmReset] = useState(false);
@@ -149,29 +155,41 @@ export default function Settings({
 
   return (
     <div className="space-y-4 sm:space-y-6" id="settings-management-container">
-      {/* Header */}
+      {/* Header Actions */}
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
-            <Sliders className="text-[#00b074] shrink-0" size={20} /> ตั้งค่าและจัดการระบบ
-          </h1>
-          <p className="hidden sm:block text-sm text-zinc-600 dark:text-zinc-400 mt-1 font-medium">
-            เลือกหมวดหมู่เพื่อเปิดหน้าต่างตั้งค่า ปันผล และประวัติรายการ
-          </p>
-        </div>
+        <p className="hidden sm:block text-sm md:text-base leading-relaxed text-zinc-600 dark:text-zinc-400 font-medium">
+          เลือกหมวดหมู่เพื่อเปิดหน้าต่างตั้งค่า ปันผล และประวัติรายการ
+        </p>
 
-        <button
-          type="button"
-          onClick={() => {
-            setModalReadOnly(true);
-            setShowLoanRatesModal(true);
-          }}
-          title="ดูตารางระเบียบการกู้"
-          className="flex items-center gap-1.5 px-3 min-h-[40px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs font-bold text-zinc-700 dark:text-zinc-200 hover:border-[#00b074] transition-colors shrink-0"
-        >
-          <Eye size={15} className="text-[#00b074]" />
-          <span className="hidden sm:inline">ดูระเบียบการกู้</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0 ml-auto">
+          <button
+            type="button"
+            onClick={() => setDarkMode(!darkMode)}
+            aria-label="สลับโหมดมืด/สว่าง"
+            title={darkMode ? "สลับเป็นโหมดสว่าง" : "สลับเป็นโหมดมืด"}
+            className="flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm md:text-base font-bold text-zinc-700 dark:text-zinc-200 hover:border-[#00b074] active:scale-95 transition-all shrink-0"
+          >
+            {darkMode ? (
+              <Sun size={16} className="text-amber-500" />
+            ) : (
+              <Moon size={16} className="text-emerald-600" />
+            )}
+            <span>{darkMode ? "โหมดสว่าง" : "โหมดมืด"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setModalReadOnly(true);
+              setShowLoanRatesModal(true);
+            }}
+            title="ดูตารางระเบียบการกู้"
+            className="flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm md:text-base font-bold text-zinc-700 dark:text-zinc-200 hover:border-[#00b074] transition-colors shrink-0"
+          >
+            <Eye size={16} className="text-[#00b074]" />
+            <span className="hidden sm:inline">ดูระเบียบการกู้</span>
+          </button>
+        </div>
       </div>
 
       {/* Icon Card Grid */}
@@ -189,10 +207,10 @@ export default function Settings({
                 <Icon size={22} />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="text-sm font-bold text-zinc-900 dark:text-zinc-50 leading-snug">
+                <div className="text-base md:text-lg font-bold text-zinc-900 dark:text-zinc-50 leading-snug">
                   {card.title}
                 </div>
-                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium mt-0.5 leading-snug">
+                <div className="text-sm md:text-base text-zinc-500 dark:text-zinc-400 font-medium mt-0.5 leading-relaxed">
                   {card.subtitle}
                 </div>
               </div>
@@ -246,17 +264,36 @@ export default function Settings({
                 ผู้มีอำนาจลงนามและรอบปีงบประมาณ
               </h2>
             </div>
-            <button
-              type="button"
-              onClick={() => setActiveModal(null)}
-              aria-label="ปิดหน้าต่าง"
-              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
-            >
-              <X size={20} />
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsSignatoriesEditorOpen(true)}
+                aria-label="แก้ไขผู้มีอำนาจลงนามและรอบปีงบประมาณ"
+                title="แก้ไขผู้มีอำนาจลงนามและรอบปีงบประมาณ"
+                className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-[#00b074] hover:bg-[#009662] text-white transition-colors shrink-0 cursor-pointer"
+              >
+                <Edit3 size={16} />
+              </button>
+              <HoldPrintButton
+                getSingleDocument={() => <PDFSignatoriesDocument settings={settings} />}
+                getMeetingPackDocument={buildMeetingPackPdf ? () => buildMeetingPackPdf() : undefined}
+                getUpdatedPackDocument={buildUpdatedPackPdf ? () => buildUpdatedPackPdf() : undefined}
+                selectedMonthLabel={settings.monthName}
+                singleTitle="ประกาศกำหนดรอบปีงบประมาณและคณะกรรมการผู้มีอำนาจลงนาม"
+                singleFileName={`signatories-${settings.fiscalYear}`}
+              />
+              <button
+                type="button"
+                onClick={() => setActiveModal(null)}
+                aria-label="ปิดหน้าต่าง"
+                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+              >
+                <X size={20} />
+              </button>
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 pb-24">
+          <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 pb-8">
             {/* Fiscal Year Info Row */}
             <div className="flex items-center justify-between gap-2 print:hidden">
               <div className="text-xs font-bold text-zinc-600 dark:text-zinc-300 flex items-center gap-1.5 min-w-0">
@@ -348,28 +385,21 @@ export default function Settings({
             </PdfSheetFrame>
           </div>
 
-          {/* Floating Edit FAB matching IncomeExpense */}
-          <button
-            type="button"
-            onClick={() => setIsSignatoriesEditorOpen(true)}
-            title="แก้ไขผู้มีอำนาจลงนามและรอบปีงบประมาณ"
-            className="fixed bottom-6 right-5 md:bottom-8 md:right-8 bg-[#00b074] hover:bg-[#009662] text-white w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shadow-lg hover:scale-105 transition-transform z-[75] print:hidden"
-          >
-            <Edit3 size={20} />
-          </button>
-
           {/* Compact Single-Page Editor Modal (updates live PDF immediately) */}
           {isSignatoriesEditorOpen && (
-            <div className="fixed inset-0 z-[80] bg-zinc-950/50 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
-              <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94dvh]">
-                <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between shrink-0">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400 flex items-center justify-center">
-                      <PenTool size={17} />
+            <div className="fixed inset-0 z-[80] bg-zinc-950/45 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+              <div className="bg-white dark:bg-zinc-900 border border-zinc-100 dark:border-zinc-800 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94dvh]">
+                <div className="px-6 py-4 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-[#00b074] flex items-center justify-center">
+                      <PenTool size={20} />
                     </div>
-                    <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-50">
-                      แก้ไขผู้มีอำนาจลงนามและรอบปีงบประมาณ
-                    </h3>
+                    <div>
+                      <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
+                        แก้ไขผู้มีอำนาจลงนามและรอบปีงบประมาณ
+                      </h3>
+                      <p className="text-base text-zinc-500 dark:text-zinc-400">อัปเดตข้อมูลบนหน้าเอกสาร PDF ทันที</p>
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -384,7 +414,7 @@ export default function Settings({
                 <div className="p-3.5 sm:p-5 overflow-y-auto space-y-3">
                   <div className="grid grid-cols-3 gap-2">
                     <div className="space-y-1">
-                      <label className="flex items-center gap-1 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
+                      <label className="flex items-center gap-1 text-base font-bold text-zinc-600 dark:text-zinc-300">
                         <Calendar size={12} className="text-[#00b074] shrink-0" />
                         <span>ปีงบ (พ.ศ.)</span>
                       </label>
@@ -396,7 +426,7 @@ export default function Settings({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="flex items-center gap-1 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
+                      <label className="flex items-center gap-1 text-base font-bold text-zinc-600 dark:text-zinc-300">
                         <Calendar size={12} className="text-[#00b074] shrink-0" />
                         <span>รอบเดือน</span>
                       </label>
@@ -408,7 +438,7 @@ export default function Settings({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="flex items-center gap-1 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
+                      <label className="flex items-center gap-1 text-base font-bold text-zinc-600 dark:text-zinc-300">
                         <UserCheck size={12} className="text-[#00b074] shrink-0" />
                         <span>เกษียณ (ปี)</span>
                       </label>
@@ -424,7 +454,7 @@ export default function Settings({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
                     {signatoryRows.map((sig) => (
                       <div key={sig.key} className="space-y-1">
-                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-zinc-600 dark:text-zinc-300">
+                        <label className="flex items-center gap-1.5 text-base font-bold text-zinc-600 dark:text-zinc-300">
                           <Edit3 size={12} className="text-[#00b074] shrink-0" />
                           <span>{sig.label}</span>
                         </label>
@@ -457,14 +487,14 @@ export default function Settings({
 
       {/* Full-Screen / Single-Page Modal: Display & Data Reset */}
       {activeModal === "system" && (
-        <div className="fixed inset-0 z-[70] bg-zinc-950/50 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
-            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center">
-                  <MonitorSmartphone size={17} />
+        <div className="fixed inset-0 z-[70] bg-zinc-950/45 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-100 dark:border-zinc-800 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 flex items-center justify-center">
+                  <MonitorSmartphone size={20} />
                 </div>
-                <h2 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-50">
+                <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-50">
                   โหมดแสดงผลและจัดการข้อมูล
                 </h2>
               </div>
@@ -491,7 +521,7 @@ export default function Settings({
                     <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
                       โหมดแสดงผลหน้าจอ
                     </div>
-                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">
+                    <div className="text-base text-zinc-500 dark:text-zinc-400 font-medium">
                       {darkMode ? "โหมดมืด (Dark Mode)" : "โหมดสว่าง (Light Mode)"}
                     </div>
                   </div>
@@ -514,7 +544,7 @@ export default function Settings({
 
                 {/* Reset to default */}
                 <div className="space-y-1.5">
-                  <p className="text-[11px] text-zinc-700 dark:text-zinc-300 font-semibold">
+                  <p className="text-base text-zinc-700 dark:text-zinc-300 font-semibold">
                     รีเซ็ตกลับเป็นข้อมูลตั้งต้น
                   </p>
                   {!showConfirmReset ? (
@@ -552,7 +582,7 @@ export default function Settings({
 
                 {/* Clear all */}
                 <div className="space-y-1.5 pt-2 border-t border-rose-200/60 dark:border-rose-900/50">
-                  <p className="text-[11px] text-rose-700 dark:text-rose-400 font-bold">
+                  <p className="text-base text-rose-700 dark:text-rose-400 font-bold">
                     ล้างข้อมูลทั้งหมดเป็นค่าว่าง (ถาวร)
                   </p>
                   {!showConfirmClear ? (

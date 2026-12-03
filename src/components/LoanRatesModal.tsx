@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+﻿import React, { useState } from "react";
 import { X, Plus, Trash2, Save, FileText, Edit3 } from "lucide-react";
 import { AppSettings, LoanRule } from "../types";
 import { PdfSheetFrame, usePdfSheetScale } from "./PdfSheetFrame";
@@ -154,7 +154,7 @@ export function LoanRatesModal({
                 className="p-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/60 space-y-2"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#00b074]">ลำดับที่ {idx + 1}</span>
+                  <span className="text-base font-bold text-[#00b074]">ลำดับที่ {idx + 1}</span>
                   <button
                     type="button"
                     onClick={() => handleRemoveRule(rule.id)}
@@ -166,7 +166,7 @@ export function LoanRatesModal({
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
                   <div>
-                    <label className="block text-[10px] font-bold text-zinc-500 mb-0.5">หุ้นขั้นต่ำ</label>
+                    <label className="block text-base font-bold text-zinc-500 mb-0.5">หุ้นขั้นต่ำ</label>
                     <input
                       type="number"
                       value={rule.minStock}
@@ -175,7 +175,7 @@ export function LoanRatesModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-zinc-500 mb-0.5">หุ้นสูงสุด (ว่าง=ขึ้นไป)</label>
+                    <label className="block text-base font-bold text-zinc-500 mb-0.5">หุ้นสูงสุด (ว่าง=ขึ้นไป)</label>
                     <input
                       type="number"
                       value={rule.maxStock ?? ""}
@@ -185,7 +185,7 @@ export function LoanRatesModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-zinc-500 mb-0.5">อายุสมาชิก (เดือน)</label>
+                    <label className="block text-base font-bold text-zinc-500 mb-0.5">อายุสมาชิก (เดือน)</label>
                     <input
                       type="number"
                       value={rule.minDurationMonths}
@@ -194,7 +194,7 @@ export function LoanRatesModal({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-zinc-500 mb-0.5">วงเงินกู้ (0=เท่าหุ้น)</label>
+                    <label className="block text-base font-bold text-zinc-500 mb-0.5">วงเงินกู้ (0=เท่าหุ้น)</label>
                     <input
                       type="number"
                       value={rule.maxLoanAmount}
@@ -203,7 +203,7 @@ export function LoanRatesModal({
                     />
                   </div>
                   <div className="col-span-2 sm:col-span-1">
-                    <label className="block text-[10px] font-bold text-zinc-500 mb-0.5">ชำระต้น/เดือน</label>
+                    <label className="block text-base font-bold text-zinc-500 mb-0.5">ชำระต้น/เดือน</label>
                     <input
                       type="number"
                       value={rule.monthlyInstallment}
@@ -213,7 +213,7 @@ export function LoanRatesModal({
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-zinc-500 mb-0.5">หมายเหตุ / เงื่อนไข</label>
+                  <label className="block text-base font-bold text-zinc-500 mb-0.5">หมายเหตุ / เงื่อนไข</label>
                   <input
                     type="text"
                     value={rule.condition || ""}
@@ -240,19 +240,48 @@ export function LoanRatesModal({
             {isReadOnly ? "ระเบียบอัตราการกู้เงิน" : "กำหนดระเบียบอัตราการกู้เงิน"}
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="ปิดหน้าต่าง"
-          className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
-        >
-          <X size={20} />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isReadOnly && (
+            <button
+              type="button"
+              onClick={() => setIsEditorOpen(true)}
+              aria-label="แก้ไขหรือเพิ่มอัตราการกู้"
+              title="แก้ไข / เพิ่มอัตรา"
+              className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-[#00b074] hover:bg-[#009662] text-white transition-colors shrink-0 cursor-pointer"
+            >
+              <Edit3 size={16} />
+            </button>
+          )}
+          <HoldPrintButton
+            getSingleDocument={() => (
+              <PDFLoanRulesDocument settings={settings} rules={rules} filterType={filterType} />
+            )}
+            getMeetingPackDocument={
+              buildMeetingPackPdf
+                ? () => buildMeetingPackPdf()
+                : buildAllMonthPdf
+                ? () => buildAllMonthPdf()
+                : undefined
+            }
+            getUpdatedPackDocument={buildUpdatedPackPdf ? () => buildUpdatedPackPdf() : undefined}
+            selectedMonthLabel={settings.monthName}
+            singleTitle="ระเบียบและตารางอัตราวงเงินกู้และงวดการชำระคืน"
+            singleFileName={`loan-rules-${settings.fiscalYear}`}
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="ปิดหน้าต่าง"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+          >
+            <X size={20} />
+          </button>
+        </div>
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 pb-24">
-        {/* Single-Row Segmented Control & Icon Actions (Rightmost HoldPrintButton) */}
+      <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4 pb-8">
+        {/* Single-Row Segmented Control */}
         <div className="flex items-center justify-between gap-1.5 sm:gap-2 print:hidden">
           <div className="grid grid-cols-3 sm:inline-flex bg-zinc-200/70 dark:bg-zinc-800 p-1 rounded-xl gap-0.5 flex-1 sm:flex-initial min-w-0">
             {[
@@ -264,7 +293,7 @@ export function LoanRatesModal({
                 key={tab.id}
                 type="button"
                 onClick={() => setFilterType(tab.id)}
-                className={`px-1.5 sm:px-3 min-h-[34px] sm:min-h-[36px] text-[11px] sm:text-xs font-bold rounded-lg transition-all whitespace-nowrap truncate ${
+                className={`px-2 sm:px-3.5 min-h-[36px] text-sm md:text-base font-bold rounded-lg transition-all whitespace-nowrap truncate ${
                   filterType === tab.id
                     ? "bg-white dark:bg-zinc-900 text-[#00b074] dark:text-emerald-400 shadow-xs"
                     : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
@@ -274,36 +303,6 @@ export function LoanRatesModal({
                 <span className="hidden sm:inline">{tab.label}</span>
               </button>
             ))}
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            {!isReadOnly && (
-              <button
-                type="button"
-                onClick={() => setIsEditorOpen(true)}
-                aria-label="แก้ไขหรือเพิ่มอัตราการกู้"
-                title="แก้ไข / เพิ่มอัตรา"
-                className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-[#00b074] hover:bg-[#009662] text-white transition-colors shrink-0"
-              >
-                <Edit3 size={16} />
-              </button>
-            )}
-            <HoldPrintButton
-              getSingleDocument={() => (
-                <PDFLoanRulesDocument settings={settings} rules={rules} filterType={filterType} />
-              )}
-              getMeetingPackDocument={
-                buildMeetingPackPdf
-                  ? () => buildMeetingPackPdf()
-                  : buildAllMonthPdf
-                  ? () => buildAllMonthPdf()
-                  : undefined
-              }
-              getUpdatedPackDocument={buildUpdatedPackPdf ? () => buildUpdatedPackPdf() : undefined}
-              selectedMonthLabel={settings.monthName}
-              singleTitle="ระเบียบและตารางอัตราวงเงินกู้และงวดการชำระคืน"
-              singleFileName={`loan-rules-${settings.fiscalYear}`}
-            />
           </div>
         </div>
 
@@ -326,25 +325,13 @@ export function LoanRatesModal({
           {(filterType === "all" || filterType === "emergency") &&
             renderPdfTable(emergencyRules, filterType === "all" ? "2. อัตราวงเงินกู้ฉุกเฉิน" : "อัตราวงเงินกู้ฉุกเฉิน")}
 
-          <div className="mt-4 pt-3 border-t border-black/30 text-[13px] text-black leading-relaxed">
+          <div className="mt-4 pt-3 border-t border-black/30 text-base text-black leading-relaxed">
             <p className="font-bold">หมายเหตุ:</p>
             <p>1. ช่วงหุ้นสะสมที่ระบุว่า "ขึ้นไป" หมายถึงตั้งแต่ยอดหุ้นขั้นต่ำดังกล่าวเป็นต้นไป</p>
             <p>2. วงเงินกู้ที่ระบุว่า "เท่ากับมูลค่าหุ้น" ให้คำนวณสูงสุดไม่เกินยอดทุนเรือนหุ้นสะสมปัจจุบันของสมาชิก</p>
           </div>
         </PdfSheetFrame>
       </div>
-
-      {/* Floating Edit FAB matching IncomeExpense */}
-      {!isReadOnly && (
-        <button
-          type="button"
-          onClick={() => setIsEditorOpen(true)}
-          title="แก้ไขหรือเพิ่มอัตราการกู้เงิน"
-          className="fixed bottom-6 right-5 md:bottom-8 md:right-8 bg-[#00b074] hover:bg-[#009662] text-white w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center shadow-lg hover:scale-105 transition-transform z-[75] print:hidden"
-        >
-          <Plus size={22} />
-        </button>
-      )}
 
       {/* Real-time Editor Modal */}
       {isEditorOpen && !isReadOnly && (

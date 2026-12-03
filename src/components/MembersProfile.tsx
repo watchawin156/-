@@ -2,8 +2,9 @@ import React, { useState, useMemo, useEffect, useRef } from "react";
 import { Member, AppSettings, ExpenseTransaction } from "../types";
 import { Users, AlertTriangle, Search, UserPlus, Clock, Edit, X, Save, ArrowUpDown, User, UserMinus, Eye, Trash2, Calendar, Building2, Briefcase, Hash, Coins, Landmark, TrendingUp } from "lucide-react";
 import { calculateRetirement, formatThaiDate, formatThaiDateTime, toIsoDateString } from "../utils";
-import { ThaiDatePicker } from "thaidatepicker-react";
-import { HoldPrintButton } from "./HoldPrintButton";
+import { ManualDateInput } from "./ManualDateInput";
+import { CustomSelect } from "./CustomSelect";
+import type { HeaderPrintConfig, HeaderSearchConfig } from "../App";
 import { PDFMembersDocument } from "./PDF";
 
 interface ResignedRecord {
@@ -31,6 +32,8 @@ interface MembersProfileProps {
   setExpenses?: (e: ExpenseTransaction[]) => void;
   buildMeetingPackPdf?: (monthOverride?: string) => React.ReactElement;
   buildUpdatedPackPdf?: (monthOverride?: string) => React.ReactElement;
+  registerHeaderPrint?: (config: HeaderPrintConfig | null) => void;
+  registerHeaderSearch?: (config: HeaderSearchConfig | null) => void;
 }
 
 export default function MembersProfile({
@@ -42,6 +45,8 @@ export default function MembersProfile({
   setExpenses,
   buildMeetingPackPdf,
   buildUpdatedPackPdf,
+  registerHeaderPrint,
+  registerHeaderSearch,
 }: MembersProfileProps) {
   const [activeTab, setActiveTab] = useState<"active" | "resigned">("active");
   const [searchTerm, setSearchTerm] = useState("");
@@ -254,6 +259,15 @@ export default function MembersProfile({
   const handleSaveMember = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingMember) return;
+    if (
+      !editingMember.memberId.trim() ||
+      !editingMember.name.trim() ||
+      !(editingMember.school || "").trim() ||
+      !(editingMember.employmentType || "").trim() ||
+      !(editingMember.birthDate || "").trim()
+    ) {
+      return;
+    }
 
     if (members.some(m => m.id === editingMember.id)) {
       setMembers(members.map(m => m.id === editingMember.id ? editingMember : m));
@@ -275,7 +289,7 @@ export default function MembersProfile({
 
     const totalStock = (memberToResign.stockPrevious || 0) + (memberToResign.stockMonthly || 0);
     const totalLoan = memberToResign.loanBalanceNov || 0;
-    const isSept30 = resignDate.endsWith("-09-30");
+    const isSept30 = toIsoDateString(resignDate).endsWith("-09-30");
     const actualDividendPercent = isSept30 ? dividendPercent : 0;
     const dividendAmount = Math.round(totalStock * (actualDividendPercent / 100));
     const netAmount = totalStock - totalLoan + dividendAmount - resignOtherExpenses;
@@ -301,10 +315,22 @@ export default function MembersProfile({
     
     // Create expense transaction
     if (setExpenses && expenses) {
+      const detailParts = [
+        `คืนหุ้น ${totalStock.toLocaleString("th-TH")}`,
+        totalLoan > 0 ? `หักหนี้ ${totalLoan.toLocaleString("th-TH")}` : null,
+        dividendAmount > 0 ? `บวกปันผล ${dividendAmount.toLocaleString("th-TH")}` : null,
+        resignOtherExpenses > 0 ? `หักค่าใช้จ่ายอื่นๆ ${resignOtherExpenses.toLocaleString("th-TH")}` : null,
+        netAmount >= 0
+          ? `รับจริง ${netAmount.toLocaleString("th-TH")} บ.`
+          : `ต้องชำระเพิ่ม ${Math.abs(netAmount).toLocaleString("th-TH")} บ.`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+
       const newTx: ExpenseTransaction = {
         id: Math.max(0, ...expenses.map((t) => t.id)) + 1,
         date: formatThaiDate(resignDate) || resignDate,
-        description: `จำหน่ายสมาชิก/ลาออก: ${memberToResign.name} (รหัส: ${memberToResign.memberId})`,
+        description: `ลาออก: ${memberToResign.name} (${detailParts})`,
         income: netAmount < 0 ? Math.abs(netAmount) : 0,
         expense: netAmount > 0 ? netAmount : 0,
       };
@@ -337,12 +363,12 @@ export default function MembersProfile({
           rows={filteredMembers.map((m) => {
             const retInfo = calculateRetirement(m, settings);
             const statusLabel =
-              retInfo?.type === "civil_servant"
-                ? retInfo.yearsLeft! > 0 || retInfo.remainingMonths! > 0
+              retInfo?.type === "civil_servant" && retInfo.yearsLeft !== undefined
+                ? retInfo.yearsLeft > 0 || (retInfo.remainingMonths ?? 0) > 0
                   ? `${retInfo.yearsLeft} ป. ${retInfo.remainingMonths} ด.`
                   : "เกษียณแล้ว"
-                : retInfo?.type === "gov_employee" && !retInfo.missingContract
-                ? retInfo.yearsLeft! > 0 || retInfo.remainingMonths! > 0
+                : retInfo?.type === "gov_employee" && retInfo.yearsLeft !== undefined
+                ? retInfo.yearsLeft > 0 || (retInfo.remainingMonths ?? 0) > 0
                   ? `${retInfo.yearsLeft} ป. ${retInfo.remainingMonths} ด.`
                   : "หมดสัญญา"
                 : "-";
@@ -382,64 +408,57 @@ export default function MembersProfile({
     );
   };
 
+  useEffect(() => {
+    if (!registerHeaderPrint) return;
+    registerHeaderPrint({
+      getSingleDocument: buildMembersPdf,
+      getMeetingPackDocument: buildMeetingPackPdf ? () => buildMeetingPackPdf() : undefined,
+      getUpdatedPackDocument: buildUpdatedPackPdf ? () => buildUpdatedPackPdf() : undefined,
+      selectedMonthLabel: settings.monthName,
+      singleTitle: activeTab === "active" ? "ทะเบียนข้อมูลสมาชิกและเกษียณ" : "ทะเบียนประวัติสมาชิกลาออก",
+      singleFileName: `members-${activeTab}-${settings.fiscalYear}`,
+    });
+    return () => registerHeaderPrint(null);
+  });
+
+  useEffect(() => {
+    if (!registerHeaderSearch) return;
+    registerHeaderSearch({
+      onClick: () => setIsSearchOpen((prev) => !prev),
+      ariaLabel: "ค้นหาสมาชิก",
+      title: "ค้นหาสมาชิก",
+    });
+    return () => registerHeaderSearch(null);
+  }, [registerHeaderSearch]);
+
   return (
     <div className="space-y-3 sm:space-y-5" id="members-profile-container">
-      {/* Single Top Header Row: Title + Compact Tabs + Print Button */}
-      <div className="flex items-center justify-between gap-1.5 sm:gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <Users className="text-[#00b074] shrink-0" size={19} />
-          <h1 className="text-sm sm:text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 truncate">
-            ข้อมูลสมาชิก & เกษียณ
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* Compact Inline Tabs on same row */}
-          <div className="inline-flex bg-zinc-200/70 dark:bg-zinc-800 p-0.5 rounded-xl gap-0.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab("active")}
-              className={`flex items-center gap-1 px-2 sm:px-3 h-8 sm:h-9 text-[11px] sm:text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
-                activeTab === "active"
-                  ? "bg-white dark:bg-zinc-900 text-[#00b074] dark:text-emerald-400 shadow-xs"
-                  : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-              }`}
-            >
-              <Users size={13} className="shrink-0 hidden sm:inline" />
-              <span>สมาชิก</span>
-              <span className="tabular-nums opacity-80">({members.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("resigned")}
-              className={`flex items-center gap-1 px-2 sm:px-3 h-8 sm:h-9 text-[11px] sm:text-xs font-bold rounded-lg transition-all whitespace-nowrap ${
-                activeTab === "resigned"
-                  ? "bg-white dark:bg-zinc-900 text-[#00b074] dark:text-emerald-400 shadow-xs"
-                  : "text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-              }`}
-            >
-              <UserMinus size={13} className="shrink-0 hidden sm:inline" />
-              <span>ลาออก</span>
-              <span className="tabular-nums opacity-80">({resignedRecords.length})</span>
-            </button>
-          </div>
-
-          <HoldPrintButton
-            getSingleDocument={buildMembersPdf}
-            getMeetingPackDocument={buildMeetingPackPdf ? () => buildMeetingPackPdf() : undefined}
-            getUpdatedPackDocument={buildUpdatedPackPdf ? () => buildUpdatedPackPdf() : undefined}
-            selectedMonthLabel={settings.monthName}
-            singleTitle={activeTab === "active" ? "ทะเบียนข้อมูลสมาชิกและเกษียณ" : "ทะเบียนประวัติสมาชิกลาออก"}
-            singleFileName={`members-${activeTab}-${settings.fiscalYear}`}
-          />
-        </div>
-      </div>
-
-      <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 p-2.5 sm:p-5 rounded-2xl">
+      <div className="bg-white dark:bg-zinc-900 p-2.5 sm:p-5 rounded-2xl">
         <div className="flex flex-col gap-2.5 mb-3 sm:mb-5">
           <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-2.5">
             {activeTab === "active" ? (
-              <div className="flex flex-row items-center gap-1.5 sm:gap-2 flex-1 w-full lg:w-auto">
+              <div className="flex flex-wrap items-center gap-2 flex-1 w-full lg:w-auto">
+                {/* Inline Active/Resigned Tabs */}
+                <div className="inline-flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("active")}
+                    className="flex items-center gap-1.5 px-3 h-9 text-base font-bold rounded-lg transition-all whitespace-nowrap bg-white dark:bg-zinc-900 text-[#00b074] dark:text-emerald-400 shadow-xs"
+                  >
+                    <Users size={16} className="shrink-0 hidden sm:inline" />
+                    <span>สมาชิก</span>
+                    <span className="tabular-nums opacity-80">({members.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("resigned")}
+                    className="flex items-center gap-1.5 px-3 h-9 text-base font-bold rounded-lg transition-all whitespace-nowrap text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                  >
+                    <UserMinus size={16} className="shrink-0 hidden sm:inline" />
+                    <span>ลาออก</span>
+                    <span className="tabular-nums opacity-80">({resignedRecords.length})</span>
+                  </button>
+                </div>
                 {isSearchOpen || searchTerm ? (
                   <div ref={searchContainerRef} className="relative flex-1 min-w-0 flex items-center">
                     <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#00b074] pointer-events-none" size={14} />
@@ -450,7 +469,7 @@ export default function MembersProfile({
                       placeholder="ค้นหาชื่อ/รหัส..."
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      className="w-full h-10 pl-8 pr-8 rounded-xl text-xs border border-[#00b074]/50 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
+                      className="w-full h-11 pl-8 pr-8 rounded-xl text-base border border-[#00b074]/50 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
                     />
                     <button
                       type="button"
@@ -464,44 +483,38 @@ export default function MembersProfile({
                 ) : (
                   <>
                     {/* 1. ตัวกรองโรงเรียน */}
-                    <div className="relative flex-1 min-w-0 sm:max-w-[220px]">
-                      <Building2 className="absolute left-2 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none hidden sm:block" size={13} />
-                      <select
+                    <div className="flex-1 min-w-0 sm:max-w-[240px]">
+                      <CustomSelect
                         value={schoolFilter}
-                        onChange={(e) => setSchoolFilter(e.target.value)}
-                        aria-label="กรองตามโรงเรียน"
-                        className="w-full h-10 px-2 sm:pl-7 sm:pr-3 rounded-xl text-xs border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold truncate"
-                      >
-                        <option value="all">ทุกสังกัด</option>
-                        {uniqueSchools.map(s => <option key={s} value={s}>{s}</option>)}
-                      </select>
+                        onChange={setSchoolFilter}
+                        ariaLabel="กรองตามโรงเรียน"
+                        leftIcon={<Building2 className="text-[#009b77] hidden sm:block" size={16} />}
+                        optionIcon={<Building2 size={16} />}
+                        options={[
+                          { value: "all", label: "ทุกสังกัด" },
+                          ...uniqueSchools.map((s) => ({ value: s, label: s })),
+                        ]}
+                        triggerClassName="w-full h-11 px-3 rounded-xl text-base border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 hover:border-[#009b77]/60 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 font-bold flex items-center justify-between gap-2 cursor-pointer"
+                      />
                     </div>
 
                     {/* 2. ตัวกรองประเภท */}
-                    <div className="relative w-[84px] sm:w-36 shrink-0">
-                      <Briefcase className="absolute left-2 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none hidden sm:block" size={13} />
-                      <select
+                    <div className="w-[110px] sm:w-44 shrink-0">
+                      <CustomSelect
                         value={typeFilter}
-                        onChange={(e) => setTypeFilter(e.target.value)}
-                        aria-label="กรองตามประเภทบุคลากร"
-                        className="w-full h-10 px-1.5 sm:pl-7 sm:pr-3 rounded-xl text-xs border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold truncate"
-                      >
-                        <option value="all">ทั้งหมด</option>
-                        <option value="civil_servant">ข.ร.</option>
-                        <option value="gov_employee">พ.ร.</option>
-                      </select>
+                        onChange={setTypeFilter}
+                        ariaLabel="กรองตามประเภทบุคลากร"
+                        leftIcon={<Briefcase className="text-[#009b77] hidden sm:block" size={16} />}
+                        optionIcon={<Briefcase size={16} />}
+                        align="right"
+                        options={[
+                          { value: "all", label: "ทั้งหมด" },
+                          { value: "civil_servant", label: "ข.ร." },
+                          { value: "gov_employee", label: "พ.ร." },
+                        ]}
+                        triggerClassName="w-full h-11 px-3 rounded-xl text-base border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 hover:border-[#009b77]/60 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 font-bold flex items-center justify-between gap-2 cursor-pointer"
+                      />
                     </div>
-
-                    {/* 3. ปุ่มค้นหาชิดขวาสุด */}
-                    <button
-                      type="button"
-                      onClick={() => setIsSearchOpen(true)}
-                      aria-label="ค้นหาสมาชิก"
-                      title="ค้นหาสมาชิก"
-                      className="ml-auto w-9 h-9 sm:w-10 sm:h-10 min-w-[36px] min-h-[36px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-300 hover:border-[#00b074] hover:text-[#00b074] transition-colors shrink-0"
-                    >
-                      <Search size={16} />
-                    </button>
                   </>
                 )}
               </div>
@@ -517,7 +530,7 @@ export default function MembersProfile({
                       placeholder="ค้นหาในประวัติลาออก..."
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      className="w-full h-10 pl-9 pr-9 rounded-xl text-xs sm:text-sm border border-[#00b074]/50 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full h-10 pl-9 pr-9 rounded-xl text-base border border-[#00b074]/50 bg-zinc-50 dark:bg-zinc-950 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                     <button
                       type="button"
@@ -530,18 +543,29 @@ export default function MembersProfile({
                   </div>
                 ) : (
                   <>
-                    <span className="text-xs font-bold text-zinc-500 dark:text-zinc-400 tabular-nums">
+                    <div className="inline-flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("active")}
+                        className="flex items-center gap-1.5 px-3 h-9 text-base font-bold rounded-lg transition-all whitespace-nowrap text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
+                      >
+                        <Users size={16} className="shrink-0 hidden sm:inline" />
+                        <span>สมาชิก</span>
+                        <span className="tabular-nums opacity-80">({members.length})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab("resigned")}
+                        className="flex items-center gap-1.5 px-3 h-9 text-base font-bold rounded-lg transition-all whitespace-nowrap bg-white dark:bg-zinc-900 text-[#00b074] dark:text-emerald-400 shadow-xs"
+                      >
+                        <UserMinus size={16} className="shrink-0 hidden sm:inline" />
+                        <span>ลาออก</span>
+                        <span className="tabular-nums opacity-80">({resignedRecords.length})</span>
+                      </button>
+                    </div>
+                    <span className="hidden sm:inline text-base font-bold text-zinc-500 dark:text-zinc-400 tabular-nums">
                       ประวัติสมาชิกที่ลาออก ({resignedRecords.length} รายการ)
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setIsSearchOpen(true)}
-                      aria-label="ค้นหาประวัติลาออก"
-                      title="ค้นหาประวัติลาออก"
-                      className="ml-auto w-9 h-9 sm:w-10 sm:h-10 min-w-[36px] min-h-[36px] sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-600 dark:text-zinc-300 hover:border-[#00b074] hover:text-[#00b074] transition-colors shrink-0"
-                    >
-                      <Search size={16} />
-                    </button>
                   </>
                 )}
               </div>
@@ -553,7 +577,7 @@ export default function MembersProfile({
           <div className="w-full max-h-[calc(100dvh-275px)] sm:max-h-[calc(100dvh-295px)] overflow-y-auto overflow-x-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
             <table className="w-full text-left border-collapse table-fixed">
               <thead className="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-800 shadow-[0_1px_0_0_rgba(228,228,231,1)] dark:shadow-[0_1px_0_0_rgba(63,63,70,1)]">
-                <tr className="text-[11px] sm:text-xs font-bold text-zinc-600 dark:text-zinc-300">
+                <tr className="text-sm md:text-base font-bold text-zinc-600 dark:text-zinc-300">
                   <th
                     onClick={() => handleHeaderClick("memberId")}
                     className="py-2.5 px-2 sm:px-4 w-[50px] sm:w-[78px] cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors whitespace-nowrap"
@@ -592,13 +616,13 @@ export default function MembersProfile({
                   >
                     <div className="flex items-center justify-end sm:justify-start gap-0.5">
                       <span className="sm:hidden">เกษียณ</span>
-                      <span className="hidden sm:inline">ประเมินสถานะ</span>
+                      <span className="hidden sm:inline">ปีเกษียณอายุ (เหลือ)</span>
                       {getSortIcon("yearsLeft")}
                     </div>
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 text-[11px] sm:text-xs text-zinc-800 dark:text-zinc-200 tabular-nums">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 text-sm md:text-base leading-relaxed text-zinc-800 dark:text-zinc-200 tabular-nums">
                 {filteredMembers.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-zinc-500 font-bold">
@@ -635,13 +659,12 @@ export default function MembersProfile({
                           <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                             {m.name}
                           </div>
-                          <div className="sm:hidden flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 min-w-0">
+                          <div className="sm:hidden flex items-center gap-1.5 mt-0.5 text-xs text-zinc-500 dark:text-zinc-400 min-w-0">
                             <span className="truncate">{m.school || "-"}</span>
-                            {m.employmentType === "civil_servant" && (
-                              <span className="shrink-0 font-bold text-emerald-600 dark:text-emerald-400">· ข.ร.</span>
-                            )}
-                            {m.employmentType === "gov_employee" && (
-                              <span className="shrink-0 font-bold text-sky-600 dark:text-sky-400">· พ.ร.</span>
+                            {m.employmentType && (
+                              <span className="shrink-0 font-bold text-emerald-600 dark:text-emerald-400">
+                                · {m.employmentType === "civil_servant" ? "ข้าราชการ" : m.employmentType === "gov_employee" ? "พนักงานราชการ" : m.employmentType}
+                              </span>
                             )}
                           </div>
                         </td>
@@ -649,47 +672,52 @@ export default function MembersProfile({
                           {m.school || "-"}
                         </td>
                         <td className="hidden sm:table-cell py-2.5 px-4 whitespace-nowrap align-middle">
-                          {m.employmentType === "civil_servant" ? (
+                          {m.employmentType === "civil_servant" || m.employmentType === "ข้าราชการ" ? (
                             <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400">
-                              <User size={12} className="text-emerald-500 shrink-0" />
+                              <User size={13} className="text-emerald-500 shrink-0" />
                               <span>ข้าราชการ</span>
                             </span>
-                          ) : m.employmentType === "gov_employee" ? (
+                          ) : m.employmentType === "gov_employee" || m.employmentType === "พนักงานราชการ" ? (
                             <span className="inline-flex items-center gap-1 font-bold text-sky-700 dark:text-sky-400">
-                              <User size={12} className="text-sky-500 shrink-0" />
+                              <User size={13} className="text-sky-500 shrink-0" />
                               <span>พนักงานราชการ</span>
+                            </span>
+                          ) : m.employmentType ? (
+                            <span className="inline-flex items-center gap-1 font-bold text-zinc-700 dark:text-zinc-300">
+                              <User size={13} className="text-zinc-400 shrink-0" />
+                              <span>{m.employmentType}</span>
                             </span>
                           ) : (
                             "-"
                           )}
                         </td>
                         <td className="py-2 px-2 sm:py-2.5 sm:px-4 whitespace-nowrap align-middle text-right sm:text-left">
-                          {retInfo?.type === "civil_servant" ? (
+                          {retInfo?.type === "civil_servant" && retInfo.yearsLeft !== undefined ? (
                             <div className="flex flex-col items-end sm:items-start">
                               <div className="flex items-center gap-1">
-                                <Clock size={11} className={`${evaluationIconColor} shrink-0`} />
-                                <span className={evaluationTextColor}>
-                                  {retInfo.yearsLeft! > 0 || retInfo.remainingMonths! > 0
+                                <Clock size={12} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                <span className="font-semibold text-zinc-800 dark:text-zinc-100">
+                                  {retInfo.yearsLeft > 0 || (retInfo.remainingMonths ?? 0) > 0
                                     ? `${retInfo.yearsLeft} ป. ${retInfo.remainingMonths} ด.`
                                     : "เกษียณแล้ว"}
                                 </span>
                               </div>
-                              <div className="hidden sm:block text-[10px] text-zinc-400 font-medium font-mono">
-                                อายุ {retInfo.age} ปี ({m.birthDate ? formatThaiDate(m.birthDate) : "-"})
+                              <div className="hidden sm:block text-xs text-zinc-500 font-medium font-mono">
+                                เกษียณ {(retInfo as { retireDateStr?: string }).retireDateStr || "-"} · อายุ {retInfo.age} ปี
                               </div>
                             </div>
-                          ) : retInfo?.type === "gov_employee" && !retInfo.missingContract ? (
+                          ) : retInfo?.type === "gov_employee" && retInfo.yearsLeft !== undefined ? (
                             <div className="flex flex-col items-end sm:items-start">
                               <div className="flex items-center gap-1">
-                                <AlertTriangle size={11} className={`${evaluationIconColor} shrink-0`} />
-                                <span className={evaluationTextColor}>
-                                  {retInfo.yearsLeft! > 0 || retInfo.remainingMonths! > 0
+                                <Clock size={12} className="text-sky-600 dark:text-sky-400 shrink-0" />
+                                <span className="font-semibold text-zinc-800 dark:text-zinc-100">
+                                  {retInfo.yearsLeft > 0 || (retInfo.remainingMonths ?? 0) > 0
                                     ? `${retInfo.yearsLeft} ป. ${retInfo.remainingMonths} ด.`
                                     : "หมดสัญญา"}
                                 </span>
                               </div>
-                              <div className="hidden sm:block text-[10px] text-zinc-400 font-medium font-mono">
-                                อายุ {retInfo.age} ปี ({m.contractEndDate ? formatThaiDate(m.contractEndDate) : "-"})
+                              <div className="hidden sm:block text-xs text-zinc-500 font-medium font-mono">
+                                หมดสัญญา {m.contractEndDate ? formatThaiDate(m.contractEndDate) : "-"} · อายุ {retInfo.age} ปี
                               </div>
                             </div>
                           ) : (
@@ -708,7 +736,7 @@ export default function MembersProfile({
           <div className="w-full max-h-[calc(100dvh-275px)] sm:max-h-[calc(100dvh-295px)] overflow-y-auto overflow-x-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
             <table className="w-full text-left border-collapse table-fixed">
               <thead className="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-800 shadow-[0_1px_0_0_rgba(228,228,231,1)] dark:shadow-[0_1px_0_0_rgba(63,63,70,1)]">
-                <tr className="text-[11px] sm:text-xs font-bold text-zinc-600 dark:text-zinc-300">
+                <tr className="text-sm md:text-base font-bold text-zinc-600 dark:text-zinc-300">
                   <th
                     onClick={() => handleHeaderClick("memberId")}
                     className="py-2.5 px-2 sm:px-4 w-[50px] sm:w-[74px] cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-700/60 transition-colors whitespace-nowrap"
@@ -747,7 +775,7 @@ export default function MembersProfile({
                   <th className="py-2.5 px-1.5 sm:px-3 w-[76px] sm:w-[92px] text-center whitespace-nowrap">จัดการ</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 text-[11px] sm:text-xs text-zinc-800 dark:text-zinc-200 tabular-nums">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 text-base sm:text-xs text-zinc-800 dark:text-zinc-200 tabular-nums">
                 {filteredResigned.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="py-8 text-center text-zinc-500 font-bold">
@@ -762,7 +790,7 @@ export default function MembersProfile({
                       </td>
                       <td className="py-2 px-2 sm:py-2.5 sm:px-4 align-middle min-w-0">
                         <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{r.name}</div>
-                        <div className="sm:hidden flex items-center gap-1.5 mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 min-w-0">
+                        <div className="sm:hidden flex items-center gap-1.5 mt-0.5 text-base text-zinc-500 dark:text-zinc-400 min-w-0">
                           <span className="truncate">{r.school || "-"}</span>
                           <span className="shrink-0 font-mono">· {formatThaiDate(r.resignDate)}</span>
                         </div>
@@ -799,7 +827,7 @@ export default function MembersProfile({
                             <button
                               onClick={() => handleDeleteResignedRecord(r.id, r.name)}
                               type="button"
-                              className="px-1.5 min-h-[32px] bg-rose-600 text-white rounded-lg text-[10px] font-bold"
+                              className="px-1.5 min-h-[32px] bg-rose-600 text-white rounded-lg text-base font-bold"
                             >
                               ลบ
                             </button>
@@ -826,59 +854,62 @@ export default function MembersProfile({
 
       {/* Edit/Add Member Modal */}
       {isModalOpen && editingMember && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-zinc-950/40 backdrop-blur-sm flex items-start sm:items-center justify-center p-4 py-10 sm:p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 p-5 sm:p-6 rounded-2xl shadow-xl w-full max-w-lg relative my-auto">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-zinc-950/45 backdrop-blur-sm flex items-start sm:items-center justify-center p-4 py-10 sm:p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 p-6 sm:p-7 rounded-3xl shadow-2xl w-full max-w-lg relative my-auto">
             <button
               onClick={() => setIsModalOpen(false)}
               aria-label="ปิดหน้าต่าง"
-              className="absolute top-4 right-4 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300"
+              className="absolute top-5 right-5 w-9 h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 dark:hover:text-zinc-300 dark:hover:bg-zinc-800 transition-colors"
             >
               <X size={20} />
             </button>
-            <form onSubmit={handleSaveMember} className="space-y-4">
-              <div className="flex items-center gap-2 pb-3 border-b border-zinc-200 dark:border-zinc-800">
-                {members.some(m => m.id === editingMember.id) ? (
-                  <Edit className="text-[#00b074]" size={18} />
-                ) : (
-                  <UserPlus className="text-[#00b074]" size={18} />
-                )}
-                <h3 className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm">
-                  {members.some(m => m.id === editingMember.id) ? "แก้ไขข้อมูลสมาชิก" : "เพิ่มสมาชิกใหม่"}
-                </h3>
+            <form onSubmit={handleSaveMember} className="space-y-5">
+              <div className="flex items-start gap-3.5 pr-8">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-[#009b77] flex items-center justify-center shrink-0 border border-emerald-100 dark:border-emerald-900/50">
+                  {members.some(m => m.id === editingMember.id) ? <Edit size={22} /> : <UserPlus size={22} />}
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-50 leading-snug">
+                    {members.some(m => m.id === editingMember.id) ? "แก้ไขข้อมูลสมาชิก" : "เพิ่มสมาชิกใหม่"}
+                  </h3>
+                  <p className="text-base text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    กรอกข้อมูลสมาชิกให้ครบถ้วนเพื่อบันทึก
+                  </p>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-1">รหัสสมาชิก *</label>
+                  <label className="block text-base font-bold text-zinc-700 dark:text-zinc-300 mb-2">รหัสสมาชิก *</label>
                   <input
                     type="text"
                     required
                     value={editingMember.memberId}
                     onChange={(e) => setEditingMember({ ...editingMember, memberId: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl text-xs border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full px-4 py-3 rounded-2xl text-base border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50/90 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 focus:border-[#009b77] transition-all"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-1">ชื่อ-สกุล *</label>
+                  <label className="block text-base font-bold text-zinc-700 dark:text-zinc-300 mb-2">ชื่อ-สกุล *</label>
                   <input
                     type="text"
                     required
                     value={editingMember.name}
                     onChange={(e) => setEditingMember({ ...editingMember, name: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl text-xs border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full px-4 py-3 rounded-2xl text-base border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50/90 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 focus:border-[#009b77] transition-all"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-1">โรงเรียน</label>
+                  <label className="block text-base font-bold text-zinc-700 dark:text-zinc-300 mb-2">โรงเรียน</label>
                   <input
                     type="text"
                     list="school-list"
                     value={editingMember.school || ""}
                     onChange={(e) => setEditingMember({ ...editingMember, school: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl text-xs border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full px-4 py-3 rounded-2xl text-base border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50/90 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 focus:border-[#009b77] transition-all"
                     placeholder="พิมพ์หรือเลือกโรงเรียน"
                   />
                   <datalist id="school-list">
@@ -886,44 +917,44 @@ export default function MembersProfile({
                   </datalist>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-1">ประเภทบุคลากร</label>
-                  <select
-                    value={editingMember.employmentType || ""}
-                    onChange={(e) => setEditingMember({ ...editingMember, employmentType: e.target.value as any })}
-                    className="w-full px-3 py-2 rounded-xl text-xs border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                  >
-                    <option value="civil_servant">ข้าราชการ</option>
-                    <option value="gov_employee">พนักงานราชการ</option>
-                  </select>
+                  <label className="block text-base font-bold text-zinc-700 dark:text-zinc-300 mb-2">ประเภทบุคลากร</label>
+                  <CustomSelect
+                    value={editingMember.employmentType || "civil_servant"}
+                    onChange={(val) => setEditingMember({ ...editingMember, employmentType: val as any })}
+                    ariaLabel="ประเภทบุคลากร"
+                    optionIcon={<Briefcase size={16} />}
+                    options={[
+                      { value: "civil_servant", label: "ข้าราชการ" },
+                      { value: "gov_employee", label: "พนักงานราชการ" },
+                    ]}
+                  />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-zinc-500 mb-1">
+                  <label className="block text-base font-bold text-zinc-700 dark:text-zinc-300 mb-2">
                     วันเกิด {editingMember.birthDate && `(${formatThaiDate(editingMember.birthDate)})`}
                   </label>
-                  <ThaiDatePicker
-                    value={toIsoDateString(editingMember.birthDate)}
-                    onChange={(christDate) => setEditingMember({ ...editingMember, birthDate: toIsoDateString(christDate) })}
-                    inputProps={{
-                      className: "w-full px-3 py-2 rounded-xl text-xs border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold",
-                      displayFormat: "DD/MM/YYYY",
-                    }}
+                  <ManualDateInput
+                    value={editingMember.birthDate || ""}
+                    onChange={(val) => setEditingMember({ ...editingMember, birthDate: val })}
+                    placeholder="d/mm/yyyy"
+                    ariaLabel="วันเกิด"
+                    className="w-full px-4 py-3 rounded-2xl text-base border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50/90 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 focus:border-[#009b77] font-bold transition-all"
                   />
                 </div>
                 {editingMember.employmentType === "gov_employee" && (
                   <div>
-                    <label className="block text-xs font-bold text-rose-500 mb-1">
+                    <label className="block text-base font-bold text-rose-500 mb-2">
                       วันหมดสัญญา {editingMember.contractEndDate && `(${formatThaiDate(editingMember.contractEndDate)})`}
                     </label>
-                    <ThaiDatePicker
-                      value={toIsoDateString(editingMember.contractEndDate)}
-                      onChange={(christDate) => setEditingMember({ ...editingMember, contractEndDate: toIsoDateString(christDate) })}
-                      inputProps={{
-                        className: "w-full px-3 py-2 rounded-xl text-xs border border-zinc-200 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500 font-bold",
-                        displayFormat: "DD/MM/YYYY",
-                      }}
+                    <ManualDateInput
+                      value={editingMember.contractEndDate || ""}
+                      onChange={(val) => setEditingMember({ ...editingMember, contractEndDate: val })}
+                      placeholder="d/mm/yyyy"
+                      ariaLabel="วันหมดสัญญา"
+                      className="w-full px-4 py-3 rounded-2xl text-base border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50/90 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 focus:border-[#009b77] font-bold transition-all"
                     />
                   </div>
                 )}
@@ -931,9 +962,9 @@ export default function MembersProfile({
 
               <button
                 type="submit"
-                className="w-full mt-6 bg-[#00b074] hover:bg-[#009662] text-white font-semibold text-xs py-3 rounded-full transition-all shadow-xs flex items-center justify-center gap-2"
+                className="w-full mt-2 bg-[#009b77] hover:bg-[#008565] text-white font-bold text-base py-3.5 rounded-2xl transition-all shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2"
               >
-                <Save size={16} />
+                <Save size={18} />
                 บันทึกข้อมูล
               </button>
             </form>
@@ -943,60 +974,67 @@ export default function MembersProfile({
 
       {/* Resignation Processing Modal */}
       {isResignModalOpen && memberToResign && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-start sm:items-center justify-center p-4 py-10 sm:p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 p-6 rounded-2xl shadow-xl w-full max-w-md relative my-auto">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-zinc-950/45 backdrop-blur-sm flex items-start sm:items-center justify-center p-4 py-10 sm:p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 p-6 sm:p-7 rounded-3xl shadow-2xl w-full max-w-lg relative my-auto">
             <button
               onClick={() => {
                 setIsResignModalOpen(false);
                 setMemberToResign(null);
               }}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+              aria-label="ปิดหน้าต่าง"
+              className="absolute top-5 right-5 w-9 h-9 flex items-center justify-center rounded-xl text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 dark:hover:text-zinc-300 dark:hover:bg-zinc-800 transition-colors"
             >
               <X size={20} />
             </button>
-            <form onSubmit={handleConfirmResign} className="space-y-4">
-              <div className="flex items-center gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <UserMinus className="text-rose-600" size={18} />
-                <h3 className="font-semibold text-slate-800 dark:text-slate-100 text-sm">
-                  ดำเนินการพ้นสภาพสมาชิก (ลาออก/จำหน่าย)
-                </h3>
-              </div>
-
-              <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-xl space-y-1 text-xs">
-                <div><span className="font-bold text-slate-500">รหัสสมาชิก:</span> <span className="font-mono text-slate-800 dark:text-slate-200 font-bold">{memberToResign.memberId}</span></div>
-                <div><span className="font-bold text-slate-500">ชื่อ-สกุล:</span> <span className="text-slate-800 dark:text-slate-200 font-bold">{memberToResign.name}</span></div>
-                {memberToResign.school && <div><span className="font-bold text-slate-500">โรงเรียน:</span> <span className="text-slate-800 dark:text-slate-200 font-semibold">{memberToResign.school}</span></div>}
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
+            <form onSubmit={handleConfirmResign} className="space-y-5">
+              <div className="flex items-start gap-3.5 pr-8">
+                <div className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 flex items-center justify-center shrink-0 border border-rose-100 dark:border-rose-900/50">
+                  <UserMinus size={22} />
+                </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 mb-1">วันที่พ้นสภาพ *</label>
-                  <ThaiDatePicker
-                    value={toIsoDateString(resignDate)}
-                    onChange={(christDate) => setResignDate(toIsoDateString(christDate))}
-                    inputProps={{
-                      className: "w-full px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-transparent text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-rose-500 font-bold",
-                      required: true,
-                      displayFormat: "DD/MM/YYYY",
-                    }}
+                  <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-50 leading-snug">
+                    ดำเนินการพ้นสภาพสมาชิก
+                  </h3>
+                  <p className="text-base text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    ตรวจสอบยอดหุ้น หนี้สิน และยืนยันการจำหน่ายออก
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 bg-zinc-50/90 dark:bg-zinc-800/50 border border-zinc-200/60 dark:border-zinc-800 rounded-2xl space-y-1.5 text-base">
+                <div><span className="font-bold text-zinc-500">รหัสสมาชิก:</span> <span className="font-mono text-zinc-900 dark:text-zinc-100 font-bold">{memberToResign.memberId}</span></div>
+                <div><span className="font-bold text-zinc-500">ชื่อ-สกุล:</span> <span className="text-zinc-900 dark:text-zinc-100 font-bold">{memberToResign.name}</span></div>
+                {memberToResign.school && <div><span className="font-bold text-zinc-500">โรงเรียน:</span> <span className="text-zinc-900 dark:text-zinc-100 font-semibold">{memberToResign.school}</span></div>}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-base font-bold text-zinc-700 dark:text-zinc-300 mb-2">วันที่พ้นสภาพ *</label>
+                  <ManualDateInput
+                    value={resignDate}
+                    onChange={(val) => setResignDate(val)}
+                    required
+                    placeholder="d/mm/yyyy"
+                    ariaLabel="วันที่พ้นสภาพ"
+                    className="w-full px-4 py-3 rounded-2xl text-base border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50/90 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-rose-500/25 focus:border-rose-500 font-bold transition-all"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 mb-1">ปันผลเสนอแนะ (%)</label>
+                  <label className="block text-base font-bold text-zinc-700 dark:text-zinc-300 mb-2">ปันผลเสนอแนะ (%)</label>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
-                    value={resignDate.endsWith("-09-30") ? dividendPercent : 0}
+                    value={toIsoDateString(resignDate).endsWith("-09-30") ? dividendPercent : 0}
                     onChange={(e) => setDividendPercent(Number(e.target.value))}
-                    disabled={!resignDate.endsWith("-09-30")}
-                    className="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-transparent text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-rose-500 disabled:opacity-50 disabled:bg-slate-100 dark:disabled:bg-slate-900 font-bold"
+                    disabled={!toIsoDateString(resignDate).endsWith("-09-30")}
+                    className="w-full px-4 py-3 rounded-2xl text-base border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50/90 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-rose-500/25 focus:border-rose-500 disabled:opacity-50 disabled:bg-zinc-100 dark:disabled:bg-zinc-900 font-bold transition-all"
                   />
                 </div>
               </div>
 
               {resignDate && (
-                <div className={`p-2.5 rounded-xl text-[11px] font-bold leading-normal ${
+                <div className={`p-2.5 rounded-xl text-base font-bold leading-normal ${
                   resignDate.endsWith("-09-30")
                     ? "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/20 dark:text-emerald-400 dark:border-emerald-900/30"
                     : "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/20 dark:text-amber-400 dark:border-amber-900/30"
@@ -1041,8 +1079,8 @@ export default function MembersProfile({
 
                   <div className="col-span-2 border-t border-dashed border-slate-200 dark:border-slate-800 my-1"></div>
 
-                  <div className="text-slate-800 dark:text-slate-200 font-extrabold text-[12px]">ยอดคงเหลือสุทธิ:</div>
-                  <div className={`text-right font-extrabold text-[13px] ${
+                  <div className="text-slate-800 dark:text-slate-200 font-extrabold text-base">ยอดคงเหลือสุทธิ:</div>
+                  <div className={`text-right font-extrabold text-base ${
                     (((memberToResign.stockPrevious || 0) + (memberToResign.stockMonthly || 0)) + Math.round(((memberToResign.stockPrevious || 0) + (memberToResign.stockMonthly || 0)) * ((resignDate.endsWith("-09-30") ? dividendPercent : 0) / 100)) - (memberToResign.loanBalanceNov || 0) - resignOtherExpenses) >= 0
                       ? "text-emerald-600"
                       : "text-rose-600"
@@ -1053,9 +1091,9 @@ export default function MembersProfile({
               </div>
 
               {/* Typed confirmation input */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
-                <label className="block text-xs font-bold text-slate-500 mb-1">
-                  พิมพ์คำว่า <span className="text-rose-600 font-extrabold text-[12px] bg-rose-50 dark:bg-rose-950/20 px-1 py-0.5 rounded">ยืนยัน</span> เพื่อดำเนินการลาออก *
+              <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                <label className="block text-base font-bold text-zinc-700 dark:text-zinc-300 mb-2">
+                  พิมพ์คำว่า <span className="text-rose-600 font-extrabold text-base bg-rose-50 dark:bg-rose-950/20 px-1.5 py-0.5 rounded">ยืนยัน</span> เพื่อดำเนินการลาออก *
                 </label>
                 <input
                   type="text"
@@ -1066,14 +1104,14 @@ export default function MembersProfile({
                     setResignConfirmInput(e.target.value);
                     if (resignError) setResignError("");
                   }}
-                  className="w-full px-3 py-2 rounded-xl text-xs border border-slate-200 dark:border-slate-700 bg-transparent text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-rose-500 font-bold"
+                  className="w-full px-4 py-3 rounded-2xl text-base border border-zinc-200/80 dark:border-zinc-700 bg-zinc-50/90 dark:bg-zinc-800/70 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-rose-500/25 focus:border-rose-500 font-bold transition-all"
                 />
                 {resignError && (
-                  <p className="mt-1 text-[11px] font-bold text-rose-600">{resignError}</p>
+                  <p className="mt-1.5 text-base font-bold text-rose-600">{resignError}</p>
                 )}
               </div>
 
-              <div className="flex gap-3 pt-3">
+              <div className="flex gap-3 pt-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -1081,16 +1119,16 @@ export default function MembersProfile({
                     setMemberToResign(null);
                     setResignConfirmInput("");
                   }}
-                  className="flex-1 py-2 rounded-xl text-xs font-semibold border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 transition-colors"
+                  className="flex-1 py-3 rounded-2xl text-base font-bold border border-zinc-200 text-zinc-600 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 transition-colors"
                 >
                   ยกเลิก
                 </button>
                 <button
                   type="submit"
                   disabled={resignConfirmInput.trim() !== "ยืนยัน"}
-                  className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white text-base font-bold rounded-2xl shadow-md shadow-rose-600/20 transition-all flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
                 >
-                  <UserMinus size={14} />
+                  <UserMinus size={18} />
                   ยืนยันจำหน่ายออก
                 </button>
               </div>
@@ -1191,7 +1229,7 @@ export default function MembersProfile({
 
                   <div className="border-t-2 border-double border-zinc-200 dark:border-zinc-800 my-2"></div>
 
-                  <div className="flex justify-between items-center text-[13px]">
+                  <div className="flex justify-between items-center text-base">
                     <span className="font-extrabold text-zinc-900 dark:text-zinc-50">ยอดคงเหลือสุทธิ:</span>
                     <span className={`font-extrabold ${selectedResignedRecord.netAmount >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
                       {selectedResignedRecord.netAmount.toLocaleString("th-TH", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
@@ -1214,16 +1252,16 @@ export default function MembersProfile({
 
       {/* Selected Member Detail View Modal (Single-Page, Icon-Centric, No Text Truncation) */}
       {selectedMemberForView && (
-        <div className="fixed inset-0 z-50 bg-zinc-950/55 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3.5 sm:p-5 rounded-2xl shadow-2xl w-full max-w-lg relative">
+        <div className="fixed inset-0 z-50 bg-zinc-950/45 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 border border-zinc-200/70 dark:border-zinc-800 p-6 sm:p-7 rounded-3xl shadow-2xl w-full max-w-lg relative">
             {/* Compact Header */}
-            <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-zinc-200 dark:border-zinc-800">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[#00b074] flex items-center justify-center shrink-0">
-                  <User size={17} />
+            <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-zinc-200/70 dark:border-zinc-800">
+              <div className="flex items-center gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-[#009b77] flex items-center justify-center shrink-0 border border-emerald-100 dark:border-emerald-900/50">
+                  <User size={22} />
                 </div>
-                <h3 className="font-bold text-zinc-900 dark:text-zinc-50 text-sm sm:text-base leading-snug">
-                  รายละเอียดและสถานะของสมาชิก
+                <h3 className="font-bold text-zinc-900 dark:text-zinc-50 text-xl leading-snug">
+                  รายละเอียดข้อมูลสมาชิก
                 </h3>
               </div>
               <button
@@ -1241,7 +1279,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5">
                   <Hash size={14} className="text-[#00b074] shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-zinc-500">รหัสสมาชิก</div>
+                    <div className="text-base font-bold text-zinc-500">รหัสสมาชิก</div>
                     <div className="font-mono tabular-nums font-extrabold text-zinc-900 dark:text-zinc-100">{selectedMemberForView.memberId}</div>
                   </div>
                 </div>
@@ -1249,7 +1287,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5">
                   <Briefcase size={14} className="text-sky-500 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-zinc-500">ประเภทบุคลากร</div>
+                    <div className="text-base font-bold text-zinc-500">ประเภทบุคลากร</div>
                     <div className="font-bold text-zinc-900 dark:text-zinc-100 whitespace-normal">
                       {selectedMemberForView.employmentType === "civil_servant" ? "ข้าราชการ" : selectedMemberForView.employmentType === "gov_employee" ? "พนักงานราชการ" : "-"}
                     </div>
@@ -1259,7 +1297,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5 col-span-2 sm:col-span-1">
                   <User size={14} className="text-[#00b074] shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-zinc-500">ชื่อ-สกุล</div>
+                    <div className="text-base font-bold text-zinc-500">ชื่อ-สกุล</div>
                     <div className="font-bold text-zinc-900 dark:text-zinc-50 whitespace-normal break-words">{selectedMemberForView.name}</div>
                   </div>
                 </div>
@@ -1267,7 +1305,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5 col-span-2 sm:col-span-1">
                   <Building2 size={14} className="text-amber-500 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-zinc-500">โรงเรียน / สังกัด</div>
+                    <div className="text-base font-bold text-zinc-500">โรงเรียน / สังกัด</div>
                     <div className="font-semibold text-zinc-800 dark:text-zinc-200 whitespace-normal break-words">{selectedMemberForView.school || "-"}</div>
                   </div>
                 </div>
@@ -1275,7 +1313,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5">
                   <Calendar size={14} className="text-zinc-500 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-zinc-500">วันเกิด</div>
+                    <div className="text-base font-bold text-zinc-500">วันเกิด</div>
                     <div className="font-mono tabular-nums font-bold text-zinc-800 dark:text-zinc-200">
                       {selectedMemberForView.birthDate ? formatThaiDate(selectedMemberForView.birthDate) : "-"}
                     </div>
@@ -1286,7 +1324,7 @@ export default function MembersProfile({
                   <div className="flex items-start gap-1.5">
                     <AlertTriangle size={14} className="text-rose-500 shrink-0 mt-0.5" />
                     <div>
-                      <div className="text-[10px] font-bold text-rose-500">วันหมดสัญญา</div>
+                      <div className="text-base font-bold text-rose-500">วันหมดสัญญา</div>
                       <div className="font-mono tabular-nums font-bold text-rose-600 dark:text-rose-400">
                         {selectedMemberForView.contractEndDate ? formatThaiDate(selectedMemberForView.contractEndDate) : "-"}
                       </div>
@@ -1303,14 +1341,14 @@ export default function MembersProfile({
                     <div className="flex items-start gap-1.5">
                       <User size={14} className="text-blue-500 shrink-0 mt-0.5" />
                       <div>
-                        <div className="text-[10px] font-bold text-zinc-500">อายุปัจจุบัน</div>
+                        <div className="text-base font-bold text-zinc-500">อายุปัจจุบัน</div>
                         <div className="font-mono tabular-nums font-extrabold text-zinc-900 dark:text-zinc-100">{ret.age} ปี</div>
                       </div>
                     </div>
                     <div className="flex items-start gap-1.5">
                       <Clock size={14} className="text-[#00b074] shrink-0 mt-0.5" />
                       <div>
-                        <div className="text-[10px] font-bold text-zinc-500">อายุราชการ / สัญญาคงเหลือ</div>
+                        <div className="text-base font-bold text-zinc-500">อายุราชการ / สัญญาคงเหลือ</div>
                         <div className="font-extrabold text-[#00b074] dark:text-emerald-400 whitespace-normal">
                           {ret.yearsLeft !== undefined && (ret.yearsLeft > 0 || (ret.remainingMonths || 0) > 0)
                             ? `อีก ${ret.yearsLeft} ปี ${ret.remainingMonths} เดือน`
@@ -1327,7 +1365,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5 p-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
                   <Coins size={14} className="text-zinc-500 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-zinc-500">ทุนเรือนหุ้นยกมา</div>
+                    <div className="text-base font-bold text-zinc-500">ทุนเรือนหุ้นยกมา</div>
                     <div className="font-mono tabular-nums font-bold text-zinc-900 dark:text-zinc-100">
                       {Math.round(selectedMemberForView.stockPrevious || 0).toLocaleString("th-TH")} บ.
                     </div>
@@ -1337,7 +1375,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5 p-2 rounded-lg bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800">
                   <Coins size={14} className="text-teal-500 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-zinc-500">หุ้นสะสมรอบปีนี้</div>
+                    <div className="text-base font-bold text-zinc-500">หุ้นสะสมรอบปีนี้</div>
                     <div className="font-mono tabular-nums font-bold text-zinc-900 dark:text-zinc-100">
                       {Math.round(selectedMemberForView.stockMonthly || 0).toLocaleString("th-TH")} บ.
                     </div>
@@ -1347,7 +1385,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5 p-2 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200/70 dark:border-emerald-900/50">
                   <Landmark size={14} className="text-[#00b074] shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">รวมทุนเรือนหุ้นทั้งหมด</div>
+                    <div className="text-base font-bold text-emerald-700 dark:text-emerald-400">รวมทุนเรือนหุ้นทั้งหมด</div>
                     <div className="font-mono tabular-nums font-extrabold text-[#00b074] dark:text-emerald-300">
                       {Math.round((selectedMemberForView.stockPrevious || 0) + (selectedMemberForView.stockMonthly || 0)).toLocaleString("th-TH")} บ.
                     </div>
@@ -1357,7 +1395,7 @@ export default function MembersProfile({
                 <div className="flex items-start gap-1.5 p-2 rounded-lg bg-rose-50/60 dark:bg-rose-950/20 border border-rose-200/70 dark:border-rose-900/40">
                   <TrendingUp size={14} className="text-rose-500 shrink-0 mt-0.5" />
                   <div>
-                    <div className="text-[10px] font-bold text-rose-600 dark:text-rose-400">ยอดหนี้กู้คงค้างสุทธิ</div>
+                    <div className="text-base font-bold text-rose-600 dark:text-rose-400">ยอดหนี้กู้คงค้างสุทธิ</div>
                     <div className="font-mono tabular-nums font-extrabold text-rose-600 dark:text-rose-400">
                       {Math.round(selectedMemberForView.loanBalanceNov || 0).toLocaleString("th-TH")} บ.
                     </div>

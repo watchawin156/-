@@ -5,6 +5,7 @@ export { PDFDocument3 } from "./PDFDocument3";
 export { PDFDocument4 } from "./PDFDocument4";
 export {
   PDFOperatingSingleDocument,
+  paginateOperatingTransactions,
   PDFDividendsDocument,
   PDFHistoryDocument,
   PDFSignatoriesDocument,

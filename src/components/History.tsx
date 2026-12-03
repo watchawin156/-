@@ -4,6 +4,7 @@ import { formatThaiDateTime } from "../utils";
 import { History as HistoryIcon, Search, ArrowUpDown, X } from "lucide-react";
 import { PdfSheetFrame, usePdfSheetScale } from "./PdfSheetFrame";
 import { HoldPrintButton } from "./HoldPrintButton";
+import { CustomSelect } from "./CustomSelect";
 import { PDFHistoryDocument } from "./PDF";
 
 interface HistoryProps {
@@ -28,6 +29,7 @@ export default function History({
   const [searchTerm, setSearchTerm] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [timeOrder, setTimeOrder] = useState<"newToOld" | "oldToNew">("newToOld");
+  const [showAllLogs, setShowAllLogs] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
@@ -84,10 +86,13 @@ export default function History({
       const comparison = dateA - dateB;
       return timeOrder === "newToOld" ? -comparison : comparison;
     });
+    if (!showAllLogs && !searchTerm.trim()) {
+      return result.slice(0, 13);
+    }
     return result;
-  }, [filteredLogs, timeOrder]);
+  }, [filteredLogs, timeOrder, showAllLogs, searchTerm]);
 
-  const pdfSheet = usePdfSheetScale([sortedLogs.length, timeOrder, searchTerm], 794);
+  const pdfSheet = usePdfSheetScale([sortedLogs.length, timeOrder, searchTerm, showAllLogs], 794);
 
   return (
     <div className={embedded ? "flex flex-col h-full" : "space-y-3 sm:space-y-5 pb-16 sm:pb-0"}>
@@ -105,21 +110,48 @@ export default function History({
             ประวัติการแก้ไขข้อมูล
           </h1>
         </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="ปิดหน้าต่างประวัติ"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
-          >
-            <X size={20} />
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!(isSearchOpen || searchTerm) && (
+            <button
+              type="button"
+              onClick={openSearch}
+              aria-label="ค้นหาประวัติ"
+              title="ค้นหาประวัติ"
+              className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:border-[#00b074] hover:text-[#00b074] transition-colors shrink-0 cursor-pointer"
+            >
+              <Search size={16} />
+            </button>
+          )}
+          <HoldPrintButton
+            getSingleDocument={() => <PDFHistoryDocument logs={sortedLogs} settings={settings} />}
+            getMeetingPackDocument={
+              buildMeetingPackPdf
+                ? () => buildMeetingPackPdf()
+                : buildAllMonthPdf
+                ? () => buildAllMonthPdf()
+                : undefined
+            }
+            getUpdatedPackDocument={buildUpdatedPackPdf ? () => buildUpdatedPackPdf() : undefined}
+            selectedMonthLabel={settings?.monthName}
+            singleTitle="ทะเบียนประวัติการแก้ไขข้อมูลระบบ"
+            singleFileName={`history-${settings?.fiscalYear || "log"}`}
+          />
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="ปิดหน้าต่างประวัติ"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+            >
+              <X size={20} />
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Main Content Area */}
       <div className={embedded ? "flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4" : "space-y-3 sm:space-y-4"}>
-        {/* Single-Row Toolbar — Sort & Count Left + Search Right + Print Rightmost */}
+        {/* Single-Row Toolbar — Sort & Count (ล่าสุดก่อน 13 รายการ) */}
         <div className="flex flex-row justify-between items-center gap-1.5 sm:gap-2 print:hidden">
           {isSearchOpen || searchTerm ? (
             <div ref={searchContainerRef} className="relative flex-1 min-w-0 flex items-center">
@@ -131,7 +163,7 @@ export default function History({
                 placeholder="ค้นหาการกระทำ, รายละเอียด, วันที่..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full h-9 sm:h-10 pl-8 pr-8 rounded-xl text-xs sm:text-sm border border-[#00b074]/50 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full h-10 pl-8 pr-8 rounded-xl text-base border border-[#00b074]/50 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
               <button
                 type="button"
@@ -143,52 +175,35 @@ export default function History({
               </button>
             </div>
           ) : (
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="flex items-center gap-1.5 bg-white dark:bg-zinc-900 px-2.5 h-9 sm:h-10 rounded-xl border border-zinc-200 dark:border-zinc-700 shrink-0">
-                <ArrowUpDown size={14} className="text-[#00b074] shrink-0" />
-                <select
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="shrink-0">
+                <CustomSelect
                   value={timeOrder}
-                  onChange={(e) => setTimeOrder(e.target.value as "newToOld" | "oldToNew")}
-                  aria-label="เรียงตามเวลา"
-                  className="bg-transparent text-xs font-bold text-zinc-800 dark:text-zinc-200 focus:outline-none cursor-pointer"
-                >
-                  <option value="newToOld">ล่าสุดก่อน</option>
-                  <option value="oldToNew">เก่าก่อน</option>
-                </select>
+                  onChange={(val) => setTimeOrder(val as "newToOld" | "oldToNew")}
+                  ariaLabel="เรียงตามเวลา"
+                  leftIcon={<ArrowUpDown size={15} className="text-[#009b77]" />}
+                  optionIcon={<ArrowUpDown size={15} />}
+                  options={[
+                    { value: "newToOld", label: "ล่าสุดก่อน" },
+                    { value: "oldToNew", label: "เก่าก่อน" },
+                  ]}
+                  triggerClassName="bg-white dark:bg-zinc-900 px-3 h-10 rounded-xl border border-zinc-200 dark:border-zinc-700 flex items-center justify-between gap-2 text-base font-bold text-zinc-800 dark:text-zinc-200 hover:border-[#009b77]/60 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 cursor-pointer"
+                />
               </div>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400 font-semibold tabular-nums truncate">
+              <span className="text-base text-zinc-600 dark:text-zinc-400 font-semibold tabular-nums truncate">
                 {sortedLogs.length} รายการ
               </span>
+              {filteredLogs.length > 13 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllLogs((v) => !v)}
+                  className="text-base font-bold text-[#00b074] hover:underline cursor-pointer"
+                >
+                  {showAllLogs ? "ย่อ 13 รายการล่าสุด" : `ดูทั้งหมด (${filteredLogs.length})`}
+                </button>
+              )}
             </div>
           )}
-
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            {!(isSearchOpen || searchTerm) && (
-              <button
-                type="button"
-                onClick={openSearch}
-                aria-label="ค้นหาประวัติ"
-                title="ค้นหาประวัติ"
-                className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:border-[#00b074] hover:text-[#00b074] transition-colors shrink-0"
-              >
-                <Search size={16} />
-              </button>
-            )}
-            <HoldPrintButton
-              getSingleDocument={() => <PDFHistoryDocument logs={sortedLogs} settings={settings} />}
-              getMeetingPackDocument={
-                buildMeetingPackPdf
-                  ? () => buildMeetingPackPdf()
-                  : buildAllMonthPdf
-                  ? () => buildAllMonthPdf()
-                  : undefined
-              }
-              getUpdatedPackDocument={buildUpdatedPackPdf ? () => buildUpdatedPackPdf() : undefined}
-              selectedMonthLabel={settings?.monthName}
-              singleTitle="ทะเบียนประวัติการแก้ไขข้อมูลระบบ"
-              singleFileName={`history-${settings?.fiscalYear || "log"}`}
-            />
-          </div>
         </div>
 
         {/* Live A4 PDF Document Sheet */}

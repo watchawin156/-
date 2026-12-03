@@ -96,4 +96,6 @@ export interface AppSettings {
   loanRules: LoanRule[];
   /** Meeting cutoff date per month, keyed by `${fiscalYear}-${shortMonth}` (e.g. "2570-ต.ค."), value ISO "YYYY-MM-DD" */
   meetingDates?: Record<string, string>;
+  /** School monthly payment checkoff status keyed by `${fiscalYear}__${billingMonth}__${memberId}` */
+  schoolCheckoffs?: Record<string, { paid: boolean; lifeLoan: boolean }>;
 }

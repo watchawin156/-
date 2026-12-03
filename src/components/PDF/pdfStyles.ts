@@ -20,7 +20,7 @@ export const styles = StyleSheet.create({
   page: {
     fontFamily: "Sarabun",
     padding: 15,
-    fontSize: 12,
+    fontSize: 16,
     lineHeight: 1.2,
     color: "#000000",
   },
@@ -29,15 +29,15 @@ export const styles = StyleSheet.create({
     marginBottom: 10,
   },
   title: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: "bold",
   },
   subtitle: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "bold",
   },
   meta: {
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: "bold",
     marginBottom: 5,
   },
@@ -55,7 +55,7 @@ export const styles = StyleSheet.create({
     margin: "auto",
     flexDirection: "row",
     width: "100%",
-    minHeight: 20,
+    minHeight: 24,
   },
   tableColHeader: {
     borderStyle: "solid",
@@ -88,36 +88,36 @@ export const styles = StyleSheet.create({
     fontWeight: "bold",
   },
   cellText: {
-    fontSize: 11,
+    fontSize: 16,
   },
   cellTextRight: {
-    fontSize: 11,
+    fontSize: 16,
     textAlign: "right",
   },
   cellTextCenter: {
-    fontSize: 11,
+    fontSize: 16,
     textAlign: "center",
   },
   cellTextBold: {
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: "bold",
   },
   cellTextBoldRight: {
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: "bold",
     textAlign: "right",
   },
   cellTextBoldCenter: {
-    fontSize: 11,
+    fontSize: 16,
     fontWeight: "bold",
     textAlign: "center",
   },
   verticalTextContainer: {
-    width: 14,
+    width: 18,
   },
   verticalText: {
     transform: "rotate(-90deg)",
-    fontSize: 11,
+    fontSize: 16,
     textAlign: "center",
   },
   footerSection: {

@@ -5,6 +5,7 @@ import { formatNum, thaiBahtText, formatThaiDate, parseDateParts, getUniformScho
 import { styles } from "./pdfStyles";
 import { PDFDocument3Page } from "./PDFDocument3";
 import { PDFDocument4Page } from "./PDFDocument4";
+import { paginateOperatingTransactions } from "./PDFExtraDocuments";
 
 export type PDFDocument1Mode =
   | "all"
@@ -30,6 +31,7 @@ interface PDFDocument1Props {
   mode?: PDFDocument1Mode;
   bankTransactions?: ExpenseTransaction[];
   operatingTransactions?: OperatingTransaction[];
+  isUpdatedPack?: boolean;
 }
 
 export const PDFDocument1 = ({
@@ -46,6 +48,7 @@ export const PDFDocument1 = ({
   mode = "all",
   bankTransactions,
   operatingTransactions,
+  isUpdatedPack = false,
 }: PDFDocument1Props) => {
   function getPreviousThaiMonth(currentMonth: string): string {
     const thMonths = [
@@ -341,7 +344,8 @@ export const PDFDocument1 = ({
   const opTotalExpense = processedOpTxs.reduce((s, t) => s + (t.expense || 0), 0);
   const opFinalBalance = opRunning;
 
-  const uniformSchoolRows = getUniformSchoolRowCount(members, 12);
+  const uniformSchoolRows = getUniformSchoolRowCount(members, 15);
+  const perSchoolNames = Array.from(new Set(members.map((m) => m.school).filter(Boolean))) as string[];
   const weightedLedgerRows = visualRows.reduce((sum, r) => {
     const descLen = (r.displayDescription || "").length;
     return sum + (descLen > 45 ? 1.65 : 1);
@@ -350,21 +354,73 @@ export const PDFDocument1 = ({
 
   return (
     <Document>
-      {/* For meeting_pack: 1) Billing (baseline), 2) Shares (baseline), 3) Income-Expense Ledger */}
+      {/* For meeting_pack (ใบแจ้งยอด):
+          1) กลุ่มโรงเรียนปราสาท Billing, 2) กลุ่มโรงเรียนปราสาท Shares,
+          3) Per-school Billing + Shares (สำหรับแจ้งยอดเรียกเก็บ), 4) Income-Expense Ledger */}
       {mode === "meeting_pack" && showBillingPage && (
         <PDFDocument3Page members={billingMembers} settings={settings} schoolName={billingSchool} selectedMonth={selectedMonth} minRows={uniformSchoolRows} />
       )}
       {mode === "meeting_pack" && showSharesPage && (
         <PDFDocument4Page members={shareMembers} settings={settings} schoolName={shareSchool} selectedMonth={selectedMonth} minRows={uniformSchoolRows} />
       )}
+      {mode === "meeting_pack" && perSchoolNames.map((sch) => {
+        const schMembers = members.filter((m) => m.school === sch);
+        return (
+          <React.Fragment key={`meeting-school-${sch}`}>
+            <PDFDocument3Page
+              members={schMembers}
+              settings={settings}
+              schoolName={sch}
+              selectedMonth={selectedMonth}
+              minRows={15}
+              subtitleSuffix="(สำหรับแจ้งยอดเรียกเก็บ)"
+            />
+            <PDFDocument4Page
+              members={schMembers}
+              settings={settings}
+              schoolName={sch}
+              selectedMonth={selectedMonth}
+              minRows={15}
+              isIndividualBilling
+            />
+          </React.Fragment>
+        );
+      })}
 
-      {/* For updated_pack: 1) Shares (updated), 2) Billing (updated) */}
+      {/* For updated_pack (ชุดสรุปเล่ม):
+          1) กลุ่มโรงเรียนปราสาท Shares, 2) กลุ่มโรงเรียนปราสาท Billing,
+          3) Per-school Billing + Shares (สำหรับแจ้งยอดเรียกเก็บ) */}
       {mode === "updated_pack" && showSharesPage && (
-        <PDFDocument4Page members={shareMembers} settings={settings} schoolName={shareSchool} selectedMonth={selectedMonth} minRows={uniformSchoolRows} />
+        <PDFDocument4Page members={shareMembers} settings={settings} schoolName={shareSchool} selectedMonth={selectedMonth} minRows={uniformSchoolRows} isUpdated={isUpdatedPack} />
       )}
       {mode === "updated_pack" && showBillingPage && (
-        <PDFDocument3Page members={billingMembers} settings={settings} schoolName={billingSchool} selectedMonth={selectedMonth} minRows={uniformSchoolRows} />
+        <PDFDocument3Page members={billingMembers} settings={settings} schoolName={billingSchool} selectedMonth={selectedMonth} minRows={uniformSchoolRows} isUpdated={isUpdatedPack} />
       )}
+      {mode === "updated_pack" && perSchoolNames.map((sch) => {
+        const schMembers = members.filter((m) => m.school === sch);
+        return (
+          <React.Fragment key={`updated-school-${sch}`}>
+            <PDFDocument3Page
+              members={schMembers}
+              settings={settings}
+              schoolName={sch}
+              selectedMonth={selectedMonth}
+              minRows={15}
+              subtitleSuffix="(สำหรับแจ้งยอดเรียกเก็บ)"
+              isUpdated={isUpdatedPack}
+            />
+            <PDFDocument4Page
+              members={schMembers}
+              settings={settings}
+              schoolName={sch}
+              selectedMonth={selectedMonth}
+              minRows={15}
+              isIndividualBilling
+              isUpdated={isUpdatedPack}
+            />
+          </React.Fragment>
+        );
+      })}
 
       {showLedgerPage && (
         <Page size="A4" style={styles.page}>
@@ -383,28 +439,44 @@ export const PDFDocument1 = ({
               <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>คงเหลือ</Text></View>
             </View>
 
-            {visualRows.map((row, idx) => {
-              const tx = row.tx;
+            {(() => {
+              const isFeeTransfer = (r: any) => {
+                const d = r?.tx?.description || r?.displayDescription || "";
+                return (
+                  d === "จ่ายค่าธรรมเนียมไปทุนดำเนินการ" ||
+                  d === "จ่ายค่าธรรมเนียมสมัครสมาชิกใหม่เข้าทุนดำเนินการ"
+                );
+              };
+              const mainRows = visualRows.filter((r) => !isFeeTransfer(r));
+              const footerFeeRows = visualRows.filter((r) => isFeeTransfer(r));
+              const renderPdfRow = (row: any, idx: number, prefix: string) => {
+                const tx = row.tx;
+                return (
+                  <View style={styles.tableRow} key={`${prefix}-${idx}`}>
+                    <View style={[styles.tableCol, { width: "12%" }]}><Text style={styles.cellTextCenter}>{formatThaiDate(row.displayDate) || " "}</Text></View>
+                    <View style={[styles.tableCol, { width: "48%" }]}><Text style={styles.cellText}>{row.displayDescription || "-"}</Text></View>
+                    <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.income > 0 ? formatNum(tx.income) : "-"}</Text></View>
+                    <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.expense > 0 ? formatNum(tx.expense) : "-"}</Text></View>
+                    <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>{formatNum(tx.balance)}</Text></View>
+                  </View>
+                );
+              };
               return (
-                <View style={styles.tableRow} key={idx}>
-                  <View style={[styles.tableCol, { width: "12%" }]}><Text style={styles.cellTextCenter}>{formatThaiDate(row.displayDate) || " "}</Text></View>
-                  <View style={[styles.tableCol, { width: "48%" }]}><Text style={styles.cellText}>{row.displayDescription || "-"}</Text></View>
-                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.income > 0 ? formatNum(tx.income) : "-"}</Text></View>
-                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.expense > 0 ? formatNum(tx.expense) : "-"}</Text></View>
-                  <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>{formatNum(tx.balance)}</Text></View>
-                </View>
+                <>
+                  {mainRows.map((row, idx) => renderPdfRow(row, idx, "main"))}
+                  {Array.from({ length: ledgerEmptyRowsCount }).map((_, idx) => (
+                    <View style={styles.tableRow} key={`ledger-empty-${idx}`}>
+                      <View style={[styles.tableCol, { width: "12%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
+                      <View style={[styles.tableCol, { width: "48%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
+                      <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>-</Text></View>
+                      <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>-</Text></View>
+                      <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>-</Text></View>
+                    </View>
+                  ))}
+                  {footerFeeRows.map((row, idx) => renderPdfRow(row, idx, "fee"))}
+                </>
               );
-            })}
-
-            {Array.from({ length: ledgerEmptyRowsCount }).map((_, idx) => (
-              <View style={styles.tableRow} key={`ledger-empty-${idx}`}>
-                <View style={[styles.tableCol, { width: "12%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
-                <View style={[styles.tableCol, { width: "48%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
-                <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>-</Text></View>
-                <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>-</Text></View>
-                <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>-</Text></View>
-              </View>
-            ))}
+            })()}
 
             <View style={styles.tableRow}>
               <View style={[styles.tableCol, { width: "60%" }]}><Text style={styles.cellTextBold}>รวมทั้งสิ้น</Text></View>
@@ -598,59 +670,88 @@ export const PDFDocument1 = ({
         </Page>
       )}
 
-      {showOperatingPage && (
-        <Page size="A4" style={styles.page}>
-          <View style={styles.header}>
-            <Text style={styles.title}>บัญชีแสดงรายรับ-รายจ่ายเงินทุนดำเนินการ</Text>
-            <Text style={styles.title}>สวัสดิการออมทรัพย์กลุ่มโรงเรียนปราสาท</Text>
-            <Text style={styles.subtitle}>ประจำเดือน {currentMonthName} ปีงบประมาณ {settings.fiscalYear}</Text>
-          </View>
-
-          <View style={styles.table}>
-            <View style={styles.tableRow}>
-              <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>วันที่</Text></View>
-              <View style={[styles.tableColHeader, { width: "46%" }]}><Text style={styles.cellTextBoldCenter}>รายการ</Text></View>
-              <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>รายรับ</Text></View>
-              <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>รายจ่าย</Text></View>
-              <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>คงเหลือ</Text></View>
+      {showOperatingPage &&
+        paginateOperatingTransactions(processedOpTxs, 20).map((pg) => (
+          <Page size="A4" style={styles.page} key={`op-pg-${pg.pageNumber}`}>
+            <View style={styles.header}>
+              <Text style={styles.title}>บัญชีแสดงรายรับ-รายจ่ายเงินทุนดำเนินการ</Text>
+              <Text style={styles.title}>สวัสดิการออมทรัพย์กลุ่มโรงเรียนปราสาท</Text>
+              <Text style={styles.subtitle}>
+                ประจำเดือน {currentMonthName} ปีงบประมาณ {settings.fiscalYear}
+                {pg.totalPages > 1 ? ` (หน้าที่ ${pg.pageNumber}/${pg.totalPages})` : ""}
+              </Text>
             </View>
 
-            {processedOpTxs.map((tx, idx) => (
-              <View style={styles.tableRow} key={idx}>
-                <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextCenter}>{formatThaiDate(tx.date || tx.refDate) || " "}</Text></View>
-                <View style={[styles.tableCol, { width: "46%" }]}><Text style={styles.cellText}>{tx.description || " "}</Text></View>
-                <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.income > 0 ? formatNum(tx.income) : "-"}</Text></View>
-                <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.expense > 0 ? formatNum(tx.expense) : " "}</Text></View>
-                <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>{formatNum(tx.balance)}</Text></View>
+            <View style={styles.table}>
+              <View style={styles.tableRow}>
+                <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>วันที่</Text></View>
+                <View style={[styles.tableColHeader, { width: "46%" }]}><Text style={styles.cellTextBoldCenter}>รายการ</Text></View>
+                <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>รายรับ</Text></View>
+                <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>รายจ่าย</Text></View>
+                <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>คงเหลือ</Text></View>
               </View>
-            ))}
 
-            <View style={styles.tableRow}>
-              <View style={[styles.tableCol, { width: "60%" }]}><Text style={styles.cellTextBoldCenter}>รวมทั้งสิ้น</Text></View>
-              <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(opTotalIncome)}</Text></View>
-              <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(opTotalExpense)}</Text></View>
-              <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(opFinalBalance)}</Text></View>
+              {pg.carryInBalance !== null && (
+                <View style={styles.tableRow}>
+                  <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
+                  <View style={[styles.tableCol, { width: "46%" }]}><Text style={styles.cellTextBold}>ยอดยกมาจากหน้า {pg.pageNumber - 1}</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{pg.carryInIncome > 0 ? formatNum(pg.carryInIncome) : "-"}</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{pg.carryInExpense > 0 ? formatNum(pg.carryInExpense) : "-"}</Text></View>
+                  <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(pg.carryInBalance)}</Text></View>
+                </View>
+              )}
+
+              {pg.rows.map((tx, idx) => (
+                <View style={styles.tableRow} key={idx}>
+                  <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextCenter}>{formatThaiDate(tx.date || tx.refDate) || " "}</Text></View>
+                  <View style={[styles.tableCol, { width: "46%" }]}><Text style={styles.cellText}>{tx.description || " "}</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.income > 0 ? formatNum(tx.income) : "-"}</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.expense > 0 ? formatNum(tx.expense) : " "}</Text></View>
+                  <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>{formatNum(tx.balance)}</Text></View>
+                </View>
+              ))}
+
+              {pg.isLastPage ? (
+                <>
+                  <View style={styles.tableRow}>
+                    <View style={[styles.tableCol, { width: "60%" }]}><Text style={styles.cellTextBoldCenter}>รวมทั้งสิ้น</Text></View>
+                    <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(pg.pageCumIncome)}</Text></View>
+                    <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(pg.pageCumExpense)}</Text></View>
+                    <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(pg.pageEndBalance)}</Text></View>
+                  </View>
+
+                  <View style={styles.tableRow}>
+                    <View style={[styles.tableCol, { width: "30%" }]}><Text style={styles.cellTextBoldCenter}>ยอดยกไป (ตัวอักษร)</Text></View>
+                    <View style={[styles.tableCol, { width: "70%" }]}><Text style={styles.cellTextBoldCenter}>{thaiBahtText(pg.pageEndBalance)}</Text></View>
+                  </View>
+                </>
+              ) : (
+                <View style={styles.tableRow}>
+                  <View style={[styles.tableCol, { width: "60%" }]}><Text style={styles.cellTextBoldCenter}>ยอดยกไปหน้า {pg.pageNumber + 1}</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(pg.pageCumIncome)}</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(pg.pageCumExpense)}</Text></View>
+                  <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(pg.pageEndBalance)}</Text></View>
+                </View>
+              )}
             </View>
 
-            <View style={styles.tableRow}>
-              <View style={[styles.tableCol, { width: "30%" }]}><Text style={styles.cellTextBoldCenter}>ยอดยกไป (ตัวอักษร)</Text></View>
-              <View style={[styles.tableCol, { width: "70%" }]}><Text style={styles.cellTextBoldCenter}>{thaiBahtText(opFinalBalance)}</Text></View>
-            </View>
-          </View>
-
-          <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 20 }}>
-            <Text>ลงชื่อ........................................................ประธาน</Text>
-          </View>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 20, paddingHorizontal: 40 }}>
-            <Text>ลงชื่อ...................................................เหรัญญิก</Text>
-            <Text>ลงชื่อ........................................เลขานุการ</Text>
-          </View>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 20, paddingHorizontal: 40 }}>
-            <Text>ลงชื่อ...................................................ผู้ตรวจ</Text>
-            <Text>ลงชื่อ...............................................ผู้ตรวจ</Text>
-          </View>
-        </Page>
-      )}
+            {pg.isLastPage && (
+              <>
+                <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 20 }}>
+                  <Text>ลงชื่อ........................................................ประธาน</Text>
+                </View>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 20, paddingHorizontal: 40 }}>
+                  <Text>ลงชื่อ...................................................เหรัญญิก</Text>
+                  <Text>ลงชื่อ........................................เลขานุการ</Text>
+                </View>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 20, paddingHorizontal: 40 }}>
+                  <Text>ลงชื่อ...................................................ผู้ตรวจ</Text>
+                  <Text>ลงชื่อ...............................................ผู้ตรวจ</Text>
+                </View>
+              </>
+            )}
+          </Page>
+        ))}
     </Document>
   );
 };

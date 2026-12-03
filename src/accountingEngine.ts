@@ -68,11 +68,12 @@ export function saveDividendSettings(next: DividendSettings): void {
 
 export const ALL_SCHOOLS = [
   "กลุ่มโรงเรียนปราสาท",
-  "โรงเรียนนิคมสร้างตนเอง 1",
+  "ศูนย์วิชาการกลุ่ม",
   "โรงเรียนนิคมสร้างตนเอง 2",
   "โรงเรียนบ้านปราสาททอง",
   "โรงเรียนบ้านละหอกตะแบง",
-  "โรงเรียนบ้านนิคมพัฒนาสายตรี 2",
+  "โรงเรียนนิคมพัฒนาสายตรี 2",
+  "โรงเรียนนิคมสร้างตนเอง 1",
   "โรงเรียนบ้านโคกระเหย",
   "โรงเรียนบ้านสายโท 1",
   "สมาชิกสมทบ",
@@ -85,6 +86,7 @@ export const isGroupItemName = (desc: string) => {
   if (!desc) return false;
   const targets = [
     "รับเงินจากศูนย์วิชาการกลุ่ม",
+    "รับเงินจาก ศูนย์วิชาการกลุ่ม",
     "รับเงินจาก รร.นิคมสร้างตนเอง 2",
     "รับเงินจาก โรงเรียนนิคมสร้างตนเอง 2",
     "รับเงินจาก รร.บ้านปราสาททอง",
@@ -936,8 +938,6 @@ function buildAutoReceiptsForFiscalRange(
         prevMonth
       );
 
-      if (updatedMembers.length === 0) return;
-
       const hasManualGroupReceipts = resolvedExpenses.some(
         (tx) => tx.fiscalYear === fy && tx.month === mName && isGroupItemName(tx.description)
       );
@@ -945,20 +945,16 @@ function buildAutoReceiptsForFiscalRange(
 
       schoolList.forEach((school, sIdx) => {
         const schoolMembers = updatedMembers.filter((m) => m.school === school);
-        if (schoolMembers.length === 0) return;
 
-        const updatedBillingTotal = schoolMembers.reduce((sum, m) => sum + m.updatedRowTotal, 0);
-        if (updatedBillingTotal <= 0) return;
+        const checkoffMap = settings.schoolCheckoffs || {};
 
-        // Subtract any direct individual cash payments, new member registration payments, or billing deducted from loan disbursements for (prevFy, prevMonth)
-        const directPostedCash = resolvedExpenses
-          .filter((tx) => {
-            if (tx.effectiveBillingFiscalYear !== prevFy || tx.effectiveBillingMonth !== prevMonth) {
-              return false;
-            }
-            if (isGroupItemName(tx.description)) return false;
-            const isMemberPayment =
-              tx.txCategory === "actual_payment" ||
+        const directPaymentTxs = resolvedExpenses.filter((tx) => {
+          if (tx.effectiveBillingFiscalYear !== prevFy || tx.effectiveBillingMonth !== prevMonth) {
+            return false;
+          }
+          if (isGroupItemName(tx.description)) return false;
+          return Boolean(
+            tx.txCategory === "actual_payment" ||
               tx.txCategory === "stock_adjust" ||
               tx.txCategory === "loan_repay" ||
               (tx.txCategory === "loan_borrow" && (tx.deductedBillingAmount || 0) > 0) ||
@@ -967,19 +963,26 @@ function buildAutoReceiptsForFiscalRange(
                   tx.description.includes("ชำระหนี้") ||
                   tx.description.includes("ปิดหนี้") ||
                   tx.description.includes("สมัครสมาชิกใหม่") ||
-                  tx.description.includes("สมาชิกใหม่")));
-            if (!isMemberPayment) return false;
-            return schoolMembers.some((m) => doesTxMatchMember(tx, m));
-          })
-          .reduce((sum, tx) => {
-            if (tx.txCategory === "loan_borrow" && (tx.deductedBillingAmount || 0) > 0) {
-              return sum + (tx.deductedBillingAmount || 0);
-            }
-            return sum + (tx.income || 0);
-          }, 0);
+                  tx.description.includes("สมาชิกใหม่")))
+          );
+        });
 
-        const netGroupReceipt = Math.max(0, updatedBillingTotal - directPostedCash);
-        if (netGroupReceipt <= 0) return;
+        let netGroupReceipt = 0;
+
+        schoolMembers.forEach((m) => {
+          const memberDirectCash = directPaymentTxs
+            .filter((tx) => doesTxMatchMember(tx, m))
+            .reduce((sum, tx) => {
+              if (tx.txCategory === "loan_borrow" && (tx.deductedBillingAmount || 0) > 0) {
+                return sum + (tx.deductedBillingAmount || 0);
+              }
+              return sum + (tx.income || 0);
+            }, 0);
+          const memberNetDue = Math.max(0, m.updatedRowTotal - memberDirectCash);
+          const st = checkoffMap[`${prevFy}__${prevMonth}__${m.memberId}`];
+          if (st && !st.paid && !st.lifeLoan) return;
+          netGroupReceipt += memberNetDue;
+        });
 
         const schoolShort = getSchoolShortName(school);
         autoReceipts.push({

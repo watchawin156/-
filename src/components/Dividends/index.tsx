@@ -3,6 +3,7 @@ import { Member, AppSettings, ExpenseTransaction } from "../../types";
 import { formatThaiDate, getRegisterMonthIndex, thaiBahtText } from "../../utils";
 import { PdfSheetFrame, PdfSignatureBlock, usePdfSheetScale } from "../PdfSheetFrame";
 import { HoldPrintButton } from "../HoldPrintButton";
+import { CustomSelect } from "../CustomSelect";
 import { PDFDividendsDocument, PDFDividendRatesDocument } from "../PDF";
 import { 
   Calculator, 
@@ -509,16 +510,39 @@ export default function Dividends({
             ระบบปันผลและเฉลี่ยคืน
           </h1>
         </div>
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="ปิดหน้าต่างปันผล"
-            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
-          >
-            <X size={20} />
-          </button>
-        )}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <HoldPrintButton
+            getSingleDocument={buildSingleDividendsPdf}
+            getMeetingPackDocument={() =>
+              buildMeetingPackPdf ? buildMeetingPackPdf(settings.monthName) : buildSingleDividendsPdf()
+            }
+            getUpdatedPackDocument={() =>
+              buildUpdatedPackPdf ? buildUpdatedPackPdf(settings.monthName) : buildSingleDividendsPdf()
+            }
+            getAllMonthDocument={() => (buildAllMonthPdf ? buildAllMonthPdf() : buildSingleDividendsPdf())}
+            selectedMonthLabel={settings.monthName}
+            singleTitle={
+              activeView === "rates"
+                ? "ประกาศอัตราจัดสรรกำไรสุทธิและเงินปันผล"
+                : isAllSchools
+                ? "รายงานปันผลและเฉลี่ยคืน (สรุปโรงเรียน)"
+                : `รายงานปันผล (${selectedSchool})`
+            }
+            allMonthTitle={`รายงานรวมทั้งหมด ประจำเดือน ${settings.monthName}`}
+            singleFileName={`dividends-${settings.fiscalYear}`}
+            allMonthFileName={`all-reports-${settings.monthName}-${settings.fiscalYear}`}
+          />
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="ปิดหน้าต่างปันผล"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors shrink-0"
+            >
+              <X size={20} />
+            </button>
+          )}
+        </div>
       </header>
 
       <div className={embedded ? "flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 sm:space-y-4" : "space-y-3 sm:space-y-4"}>
@@ -560,17 +584,16 @@ export default function Dividends({
                   </div>
                 ) : (
                   <>
-                    <div className="relative flex-1 min-w-0 sm:max-w-xs">
-                      <Building2 className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 text-[#00b074] pointer-events-none" size={15} />
-                      <select
+                    <div className="flex-1 min-w-0 sm:max-w-xs">
+                      <CustomSelect
                         value={selectedSchool}
-                        onChange={(e) => setSelectedSchool(e.target.value)}
-                        aria-label="เลือกโรงเรียน"
-                        className="w-full appearance-none bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 h-10 pl-8 sm:pl-9 pr-7 rounded-xl text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-[#00b074] font-semibold truncate"
-                      >
-                        {uniqueSchools.map((s, i) => <option key={i} value={s}>{s}</option>)}
-                      </select>
-                      <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" size={14} />
+                        onChange={setSelectedSchool}
+                        ariaLabel="เลือกโรงเรียน"
+                        leftIcon={<Building2 className="text-[#009b77]" size={16} />}
+                        optionIcon={<Building2 size={16} />}
+                        options={uniqueSchools.map((s) => ({ value: s, label: s }))}
+                        triggerClassName="w-full h-10 px-3 flex items-center justify-between gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-100 rounded-xl text-base font-semibold hover:border-[#009b77]/60 focus:outline-none focus:ring-2 focus:ring-[#009b77]/25 cursor-pointer"
+                      />
                     </div>
 
                     <button
@@ -593,26 +616,6 @@ export default function Dividends({
                     </button>
                   </>
                 )}
-
-                <HoldPrintButton
-                  getSingleDocument={buildSingleDividendsPdf}
-                  getMeetingPackDocument={() =>
-                    buildMeetingPackPdf ? buildMeetingPackPdf(settings.monthName) : buildSingleDividendsPdf()
-                  }
-                  getUpdatedPackDocument={() =>
-                    buildUpdatedPackPdf ? buildUpdatedPackPdf(settings.monthName) : buildSingleDividendsPdf()
-                  }
-                  getAllMonthDocument={() => (buildAllMonthPdf ? buildAllMonthPdf() : buildSingleDividendsPdf())}
-                  selectedMonthLabel={settings.monthName}
-                  singleTitle={
-                    isAllSchools
-                      ? "รายงานปันผลและเฉลี่ยคืน (สรุปโรงเรียน)"
-                      : `รายงานปันผล (${selectedSchool})`
-                  }
-                  allMonthTitle={`รายงานรวมทั้งหมด ประจำเดือน ${settings.monthName}`}
-                  singleFileName={`dividends-${settings.fiscalYear}`}
-                  allMonthFileName={`all-reports-${settings.monthName}-${settings.fiscalYear}`}
-                />
               </div>
 
               {/* Row 2: September-only Year-End Carryover Action */}
@@ -663,22 +666,6 @@ export default function Dividends({
                   </button>
                 )}
               </div>
-
-              <HoldPrintButton
-                getSingleDocument={buildSingleDividendsPdf}
-                getMeetingPackDocument={() =>
-                  buildMeetingPackPdf ? buildMeetingPackPdf(settings.monthName) : buildSingleDividendsPdf()
-                }
-                getUpdatedPackDocument={() =>
-                  buildUpdatedPackPdf ? buildUpdatedPackPdf(settings.monthName) : buildSingleDividendsPdf()
-                }
-                getAllMonthDocument={() => (buildAllMonthPdf ? buildAllMonthPdf() : buildSingleDividendsPdf())}
-                selectedMonthLabel={settings.monthName}
-                singleTitle="ประกาศอัตราจัดสรรกำไรสุทธิและเงินปันผล"
-                allMonthTitle={`รายงานรวมทั้งหมด ประจำเดือน ${settings.monthName}`}
-                singleFileName={`dividend-rates-${settings.fiscalYear}`}
-                allMonthFileName={`all-reports-${settings.monthName}-${settings.fiscalYear}`}
-              />
             </div>
           )}
         </div>

@@ -342,25 +342,35 @@ export function calculateRetirement(member: Member, settings: AppSettings) {
     age--;
   }
 
-  if (member.employmentType === "civil_servant") {
-    const retireAge = settings.civilServantRetirementAge || 60;
-    let retireYear = birth.getFullYear() + retireAge;
-    if (birth.getMonth() > 8) retireYear++;
-    const retireDate = new Date(retireYear, 8, 30);
-    const monthsLeft = (retireDate.getFullYear() - today.getFullYear()) * 12 + (retireDate.getMonth() - today.getMonth());
-    const yearsLeft = Math.floor(monthsLeft / 12);
-    const remainingMonths = monthsLeft % 12;
-    return { age, retireYear, yearsLeft, remainingMonths, type: "civil_servant" };
-  } else if (member.employmentType === "gov_employee") {
-    if (!member.contractEndDate) return { age, type: "gov_employee", missingContract: true };
+  const empType = member.employmentType || "civil_servant";
+  const isGovEmployee = empType === "gov_employee" || empType === "พนักงานราชการ";
+
+  if (isGovEmployee && member.contractEndDate) {
     const contractEnd = parseAnyDateToDate(member.contractEndDate) || new Date(member.contractEndDate);
-    if (isNaN(contractEnd.getTime())) return { age, type: "gov_employee", missingContract: true };
-    const monthsLeft = (contractEnd.getFullYear() - today.getFullYear()) * 12 + (contractEnd.getMonth() - today.getMonth());
-    const yearsLeft = Math.floor(monthsLeft / 12);
-    const remainingMonths = monthsLeft % 12;
-    return { age, yearsLeft, remainingMonths, type: "gov_employee", contractEnd: contractEnd.getFullYear() };
+    if (!isNaN(contractEnd.getTime())) {
+      const monthsLeft = (contractEnd.getFullYear() - today.getFullYear()) * 12 + (contractEnd.getMonth() - today.getMonth());
+      const yearsLeft = Math.floor(monthsLeft / 12);
+      const remainingMonths = monthsLeft % 12;
+      return { age, yearsLeft, remainingMonths, type: "gov_employee", contractEnd: contractEnd.getFullYear() };
+    }
   }
-  return { age, type: "unknown" };
+
+  // Standard retirement at 60 (or configured age): born Oct 1–Dec 31 retires Sep 30 of next year
+  const retireAge = settings.civilServantRetirementAge || 60;
+  let retireYear = birth.getFullYear() + retireAge;
+  if (birth.getMonth() > 8) retireYear++;
+  const retireDate = new Date(retireYear, 8, 30);
+  const monthsLeft = (retireDate.getFullYear() - today.getFullYear()) * 12 + (retireDate.getMonth() - today.getMonth());
+  const yearsLeft = Math.floor(monthsLeft / 12);
+  const remainingMonths = monthsLeft % 12;
+  return {
+    age,
+    retireYear,
+    retireDateStr: `30/09/${retireYear + 543}`,
+    yearsLeft,
+    remainingMonths,
+    type: "civil_servant",
+  };
 }
 
 // Convert a number into Thai Baht text (e.g. 149226.00 -> หนึ่งแสนสี่หมื่นเก้าพันสองร้อยยี่สิบหกบาทถ้วน)
@@ -429,7 +439,7 @@ function convertSection(num: number): string {
   return text;
 }
 
-export function getUniformSchoolRowCount(members: Member[], minRows = 12): number {
+export function getUniformSchoolRowCount(members: Member[], minRows = 15): number {
   const countsBySchool = new Map<string, number>();
   members.forEach((m) => {
     const key = m.school || "ไม่ระบุ";

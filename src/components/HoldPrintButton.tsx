@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+﻿import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { pdf } from "@react-pdf/renderer";
 import { Printer, Loader2, FileText, Layers, CheckCircle2 } from "lucide-react";
@@ -64,6 +64,21 @@ export function HoldPrintButton({
     isGeneratingRef.current = true;
     setIsMenuOpen(false);
 
+    // Open the tab synchronously during user click so browsers never block or blank the async blob PDF
+    let preOpenedTab: Window | null = null;
+    try {
+      preOpenedTab = window.open("", "_blank");
+      if (preOpenedTab && preOpenedTab.document) {
+        preOpenedTab.document.open();
+        preOpenedTab.document.write(
+          `<!doctype html><html lang="th"><head><meta charset="utf-8"><title>กำลังสร้างเอกสาร PDF...</title><style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:sans-serif;background:#f4f4f5;color:#18181b;}div{text-align:center;font-size:15px;font-weight:600;}</style></head><body><div>กำลังสร้างไฟล์ PDF กรุณารอสักครู่...</div></body></html>`
+        );
+        preOpenedTab.document.close();
+      }
+    } catch {
+      preOpenedTab = null;
+    }
+
     try {
       setErrorMsg(null);
       setIsGenerating(true);
@@ -91,10 +106,20 @@ export function HoldPrintButton({
       }
 
       const blob = await pdf(docElement as React.ReactElement<any>).toBlob();
-      const url = URL.createObjectURL(blob);
+      const pdfBlob = new Blob([blob], { type: "application/pdf" });
+      const url = URL.createObjectURL(pdfBlob);
 
-      // Call window.open EXACTLY ONCE without any fallback so mobile Chrome Custom Tabs never stack or black-screen
-      window.open(url, "_blank");
+      if (preOpenedTab && !preOpenedTab.closed) {
+        preOpenedTab.location.replace(url);
+      } else {
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
 
       setTimeout(() => {
         try {
@@ -105,6 +130,13 @@ export function HoldPrintButton({
       }, 10 * 60 * 1000);
     } catch (err) {
       console.error("Failed to generate Blob PDF:", err);
+      if (preOpenedTab && !preOpenedTab.closed) {
+        try {
+          preOpenedTab.close();
+        } catch {
+          // ignore
+        }
+      }
       setErrorMsg("ไม่สามารถสร้างไฟล์ PDF ได้ กรุณาลองใหม่");
       setTimeout(() => setErrorMsg(null), 4000);
     } finally {
@@ -119,7 +151,7 @@ export function HoldPrintButton({
   return (
     <div className="relative inline-flex items-center shrink-0 print:hidden">
       {errorMsg && (
-        <div className="pointer-events-none absolute bottom-full right-0 mb-2 z-[120] whitespace-nowrap rounded-xl bg-rose-600 text-white px-2.5 py-1.5 text-[11px] font-bold shadow-lg">
+        <div className="pointer-events-none absolute bottom-full right-0 mb-2 z-[120] whitespace-nowrap rounded-xl bg-rose-600 text-white px-2.5 py-1.5 text-base font-bold shadow-lg">
           {errorMsg}
         </div>
       )}
@@ -153,10 +185,10 @@ export function HoldPrintButton({
             />
             <div
               style={{ top: `${menuPos.top}px`, right: `${menuPos.right}px` }}
-              className="fixed z-[135] w-72 sm:w-80 rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-2 space-y-1 animate-in fade-in zoom-in-95 duration-150"
+              className="fixed z-[135] w-80 sm:w-[400px] rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-2.5 space-y-1.5 animate-in fade-in zoom-in-95 duration-150"
             >
-              <div className="px-2.5 py-1.5 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
-                <span className="text-[11px] font-bold text-zinc-500 dark:text-zinc-400">
+              <div className="px-3 py-2 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
+                <span className="text-base font-bold text-zinc-600 dark:text-zinc-300">
                   เลือกชุดเอกสาร PDF ที่ต้องการพิมพ์{monthBadge}
                 </span>
               </div>
@@ -165,16 +197,16 @@ export function HoldPrintButton({
               <button
                 type="button"
                 onClick={() => void generateAndOpenBlobPdf("single")}
-                className="w-full text-left flex items-start gap-2.5 p-2.5 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors group"
+                className="w-full text-left flex items-start gap-3 p-3 rounded-xl hover:bg-zinc-100 dark:hover:bg-zinc-800/80 transition-colors group"
               >
-                <div className="w-8 h-8 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 group-hover:bg-zinc-900 group-hover:text-white dark:group-hover:bg-zinc-700 flex items-center justify-center shrink-0 mt-0.5 transition-colors">
-                  <FileText size={15} />
+                <div className="w-9 h-9 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 group-hover:bg-zinc-900 group-hover:text-white dark:group-hover:bg-zinc-700 flex items-center justify-center shrink-0 mt-0.5 transition-colors">
+                  <FileText size={17} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                  <div className="text-base font-bold text-zinc-900 dark:text-zinc-100">
                     1. พิมพ์เฉพาะหน้านี้
                   </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                  <div className="text-sm sm:text-base text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
                     {singleTitle}
                   </div>
                 </div>
@@ -184,16 +216,16 @@ export function HoldPrintButton({
               <button
                 type="button"
                 onClick={() => void generateAndOpenBlobPdf("meeting")}
-                className="w-full text-left flex items-start gap-2.5 p-2.5 rounded-xl hover:bg-emerald-50/80 dark:hover:bg-emerald-950/30 transition-colors group"
+                className="w-full text-left flex items-start gap-3 p-3 rounded-xl hover:bg-emerald-50/80 dark:hover:bg-emerald-950/30 transition-colors group"
               >
-                <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-[#00b074] dark:text-emerald-400 group-hover:bg-[#00b074] group-hover:text-white flex items-center justify-center shrink-0 mt-0.5 transition-colors">
-                  <Layers size={15} />
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-[#00b074] dark:text-emerald-400 group-hover:bg-[#00b074] group-hover:text-white flex items-center justify-center shrink-0 mt-0.5 transition-colors">
+                  <Layers size={17} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                  <div className="text-base font-bold text-zinc-900 dark:text-zinc-100">
                     2. พิมพ์ชุดประชุมแจ้งยอด{monthBadge}
                   </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug mt-0.5">
+                  <div className="text-sm sm:text-base text-zinc-500 dark:text-zinc-400 leading-snug mt-0.5">
                     รวม 3 ใบ: ใบเรียกเก็บตั้งต้น + ใบสรุปหุ้นตั้งต้น + ใบรายรับ-รายจ่าย
                   </div>
                 </div>
@@ -203,16 +235,16 @@ export function HoldPrintButton({
               <button
                 type="button"
                 onClick={() => void generateAndOpenBlobPdf("updated")}
-                className="w-full text-left flex items-start gap-2.5 p-2.5 rounded-xl hover:bg-blue-50/80 dark:hover:bg-blue-950/30 transition-colors group"
+                className="w-full text-left flex items-start gap-3 p-3 rounded-xl hover:bg-blue-50/80 dark:hover:bg-blue-950/30 transition-colors group"
               >
-                <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center shrink-0 mt-0.5 transition-colors">
-                  <CheckCircle2 size={15} />
+                <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center shrink-0 mt-0.5 transition-colors">
+                  <CheckCircle2 size={17} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                  <div className="text-base font-bold text-zinc-900 dark:text-zinc-100">
                     3. พิมพ์ชุดสรุปเล่ม (อัพเดท){monthBadge}
                   </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug mt-0.5">
+                  <div className="text-sm sm:text-base text-zinc-500 dark:text-zinc-400 leading-snug mt-0.5">
                     รวม 2 ใบ: ใบสรุปหุ้น (อัพเดทจ่ายจริง) + ใบเรียกเก็บ (อัพเดทจ่ายจริง)
                   </div>
                 </div>

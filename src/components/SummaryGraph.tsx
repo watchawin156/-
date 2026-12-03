@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { ExpenseTransaction, Member, AppSettings } from "../types";
-import { getMemberStockBreakdown, formatNum, parseDateParts } from "../utils";
+import { getMemberStockBreakdown, formatNum, parseDateParts, getFullMonthName } from "../utils";
 import {
   LineChart,
   Line,
@@ -37,7 +37,10 @@ export default function SummaryGraph({ members, expenses, settings }: SummaryGra
     let cumulativeLoansIssued = 0;
     let currentDebt = initialDebt;
 
-    return longMonthNames.map((longName, idx) => {
+    const activeMonthFull = getFullMonthName(settings.monthName || "กันยายน");
+    const activeMonthIdx = Math.max(0, longMonthNames.indexOf(activeMonthFull));
+
+    return longMonthNames.slice(0, activeMonthIdx + 1).map((longName, idx) => {
       const shortName = shortMonthNames[idx];
 
       // Monthly stock contribution for all members
@@ -82,7 +85,7 @@ export default function SummaryGraph({ members, expenses, settings }: SummaryGra
         "หนี้ทั้งหมด": currentDebt
       };
     });
-  }, [members, expenses]);
+  }, [members, expenses, settings.monthName]);
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
@@ -107,24 +110,24 @@ export default function SummaryGraph({ members, expenses, settings }: SummaryGra
     <div className="h-full flex flex-col w-full">
       <div className="mb-3 sm:mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
         <div>
-          <h2 className="text-sm sm:text-base font-bold text-zinc-800 dark:text-zinc-100 flex items-center gap-2">
+          <h2 className="text-lg sm:text-xl leading-snug font-bold text-zinc-800 dark:text-zinc-100 flex items-center gap-2">
             <TrendingUp size={18} className="text-[#00b074]" />
             กราฟสรุปการเงิน
           </h2>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3">
-          <div className="bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/50 dark:border-emerald-900/40 px-2.5 py-1.5 rounded-xl">
-            <div className="text-[10px] text-[#00b074] dark:text-emerald-400 font-bold">หุ้นปัจจุบัน</div>
-            <div className="text-xs sm:text-sm font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+        <div className="flex flex-wrap items-center gap-4 text-base font-bold">
+          <span className="text-[#00b074] dark:text-emerald-400">
+            หุ้นปัจจุบัน{" "}
+            <span className="font-extrabold font-mono tabular-nums">
               {formatNum(chartData[chartData.length - 1]?.["หุ้นทั้งหมด"] || 0, 0, false)}
-            </div>
-          </div>
-          <div className="bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/50 dark:border-rose-900/40 px-2.5 py-1.5 rounded-xl">
-            <div className="text-[10px] text-rose-600 dark:text-rose-400 font-bold">หนี้ปัจจุบัน</div>
-            <div className="text-xs sm:text-sm font-extrabold font-mono tabular-nums text-rose-700 dark:text-rose-300">
+            </span>
+          </span>
+          <span className="text-rose-600 dark:text-rose-400">
+            หนี้ปัจจุบัน{" "}
+            <span className="font-extrabold font-mono tabular-nums">
               {formatNum(chartData[chartData.length - 1]?.["หนี้ทั้งหมด"] || 0, 0, false)}
-            </div>
-          </div>
+            </span>
+          </span>
         </div>
       </div>
 
@@ -139,19 +142,19 @@ export default function SummaryGraph({ members, expenses, settings }: SummaryGra
               dataKey="name"
               axisLine={false}
               tickLine={false}
-              tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }}
+              tick={{ fontSize: 13, fill: '#64748b', fontWeight: 600 }}
               dy={6}
             />
             <YAxis
               axisLine={false}
               tickLine={false}
-              tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }}
+              tick={{ fontSize: 13, fill: '#64748b', fontWeight: 600 }}
               tickFormatter={(value) => value >= 1000000 ? `${(value / 1000000).toFixed(1)}M` : value >= 1000 ? `${Math.round(value / 1000)}k` : value.toLocaleString()}
-              width={44}
+              width={50}
             />
             <Tooltip content={<CustomTooltip />} />
             <Legend
-              wrapperStyle={{ paddingTop: '12px', fontSize: '11px' }}
+              wrapperStyle={{ paddingTop: '12px', fontSize: '16px' }}
               iconType="circle"
             />
             <Line 

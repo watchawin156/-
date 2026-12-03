@@ -29,7 +29,9 @@ import MembersProfile from "./components/MembersProfile";
 import IncomeExpense from "./components/IncomeExpense";
 import OperatingCapital from "./components/OperatingCapital";
 import Settings from "./components/Settings";
-import { ThaiDatePicker } from "thaidatepicker-react";
+import { HoldPrintButton } from "./components/HoldPrintButton";
+import { formatSmartThaiDateInput } from "./components/ManualDateInput";
+import { dbGet, dbGetAllFromServer, dbSet, dbClearAll } from "./localDb";
 import {
   LayoutDashboard,
   Users,
@@ -37,14 +39,31 @@ import {
   Coins,
   Settings as SettingsIcon,
   CreditCard,
-  Sun,
-  Moon,
   Calendar,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Search,
   X,
   FileText,
   Landmark,
 } from "lucide-react";
+
+export interface HeaderPrintConfig {
+  getSingleDocument: () => React.ReactElement;
+  getMeetingPackDocument?: () => React.ReactElement;
+  getUpdatedPackDocument?: () => React.ReactElement;
+  getAllMonthDocument?: () => React.ReactElement;
+  singleTitle?: string;
+  singleFileName?: string;
+  selectedMonthLabel?: string;
+}
+
+export interface HeaderSearchConfig {
+  onClick: () => void;
+  ariaLabel?: string;
+  title?: string;
+}
 
 const CLEAN_RESET_KEY = "force_reset_clean_user_v9";
 
@@ -67,8 +86,26 @@ export default function App() {
   // Navigation
   const [activeTab, setActiveTab] = useState<"dashboard" | "members_profile" | "income" | "operating" | "settings">("dashboard");
   const [incomeDocTab, setIncomeDocTab] = useState<"ledger" | "billing" | "monthly_shares" | "bank_account">("ledger");
+  const [isIncomeDocMenuOpen, setIsIncomeDocMenuOpen] = useState(false);
+  const incomeDocMenuRef = useRef<HTMLDivElement>(null);
+  const [isMonthMenuOpen, setIsMonthMenuOpen] = useState(false);
+  const monthMenuRef = useRef<HTMLDivElement>(null);
   const [isMeetingPopoverOpen, setIsMeetingPopoverOpen] = useState(false);
+  const [meetingDateDraft, setMeetingDateDraft] = useState("");
+  const [meetingDateError, setMeetingDateError] = useState("");
   const meetingPopoverRef = useRef<HTMLDivElement>(null);
+  const headerPrintRef = useRef<HeaderPrintConfig | null>(null);
+  const [headerPrintMeta, setHeaderPrintMeta] = useState<{ singleTitle?: string }>({});
+  const registerHeaderPrint = useCallback((config: HeaderPrintConfig | null) => {
+    headerPrintRef.current = config;
+    setHeaderPrintMeta((prev) =>
+      prev.singleTitle === config?.singleTitle ? prev : { singleTitle: config?.singleTitle }
+    );
+  }, []);
+  const [headerSearch, setHeaderSearch] = useState<HeaderSearchConfig | null>(null);
+  const registerHeaderSearch = useCallback((config: HeaderSearchConfig | null) => {
+    setHeaderSearch(config);
+  }, []);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)").matches : true
   );
@@ -153,6 +190,30 @@ export default function App() {
     setAuditLogs((prev) => [...prev, newLog]);
   };
 
+  // Close income document dropdown on outside click
+  useEffect(() => {
+    if (!isIncomeDocMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (incomeDocMenuRef.current && !incomeDocMenuRef.current.contains(e.target as Node)) {
+        setIsIncomeDocMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [isIncomeDocMenuOpen]);
+
+  // Close month selector dropdown on outside click
+  useEffect(() => {
+    if (!isMonthMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (monthMenuRef.current && !monthMenuRef.current.contains(e.target as Node)) {
+        setIsMonthMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [isMonthMenuOpen]);
+
   // Close meeting cutoff popover on outside click
   useEffect(() => {
     if (!isMeetingPopoverOpen) return;
@@ -168,6 +229,7 @@ export default function App() {
   const handleClearAllData = useCallback(() => {
     localStorage.clear();
     localStorage.setItem(CLEAN_RESET_KEY, "true");
+    void dbClearAll();
     setMembers([]);
     setExpenses([]);
     setBankTransactions([]);
@@ -183,37 +245,211 @@ export default function App() {
     handleClearAllData();
   }, [handleClearAllData]);
 
+  // Hydrate from shared local server DB (local-db.json) or IndexedDB
+  const [isDbHydrated, setIsDbHydrated] = useState(false);
+  const dbHydratedRef = useRef(false);
+  useEffect(() => {
+    if (dbHydratedRef.current) return;
+    dbHydratedRef.current = true;
+    (async () => {
+      const serverDb = await dbGetAllFromServer();
+      if (serverDb && Object.keys(serverDb).length > 0) {
+        if (Array.isArray(serverDb.prasat_v3_members)) setMembers(serverDb.prasat_v3_members as Member[]);
+        if (Array.isArray(serverDb.prasat_v3_expenses)) setExpenses(serverDb.prasat_v3_expenses as ExpenseTransaction[]);
+        if (Array.isArray(serverDb.prasat_v3_bank)) setBankTransactions(serverDb.prasat_v3_bank as ExpenseTransaction[]);
+        if (Array.isArray(serverDb.prasat_v3_op2567p1)) setOp2567p1(serverDb.prasat_v3_op2567p1 as OperatingTransaction[]);
+        if (Array.isArray(serverDb.prasat_v3_op2567p2)) setOp2567p2(serverDb.prasat_v3_op2567p2 as OperatingTransaction[]);
+        if (Array.isArray(serverDb.prasat_v3_op2565)) setOp2565(serverDb.prasat_v3_op2565 as OperatingTransaction[]);
+        if (serverDb.prasat_v3_settings && typeof serverDb.prasat_v3_settings === "object") {
+          const v = serverDb.prasat_v3_settings as AppSettings;
+          setSettings({ ...defaultSettings, ...v, meetingDates: v.meetingDates || {} });
+        }
+        if (Array.isArray(serverDb.prasat_v3_auditlogs)) setAuditLogs(serverDb.prasat_v3_auditlogs as AuditLog[]);
+        setIsDbHydrated(true);
+        return;
+      }
+
+      if (!localStorage.getItem("prasat_v3_members")) {
+        const v = await dbGet<Member[]>("prasat_v3_members");
+        if (v && v.length > 0) setMembers(v);
+      }
+      if (!localStorage.getItem("prasat_v3_expenses")) {
+        const v = await dbGet<ExpenseTransaction[]>("prasat_v3_expenses");
+        if (v && v.length > 0) setExpenses(v);
+      }
+      if (!localStorage.getItem("prasat_v3_bank")) {
+        const v = await dbGet<ExpenseTransaction[]>("prasat_v3_bank");
+        if (v && v.length > 0) setBankTransactions(v);
+      }
+      if (!localStorage.getItem("prasat_v3_op2567p1")) {
+        const v = await dbGet<OperatingTransaction[]>("prasat_v3_op2567p1");
+        if (v && v.length > 0) setOp2567p1(v);
+      }
+      if (!localStorage.getItem("prasat_v3_op2567p2")) {
+        const v = await dbGet<OperatingTransaction[]>("prasat_v3_op2567p2");
+        if (v && v.length > 0) setOp2567p2(v);
+      }
+      if (!localStorage.getItem("prasat_v3_op2565")) {
+        const v = await dbGet<OperatingTransaction[]>("prasat_v3_op2565");
+        if (v && v.length > 0) setOp2565(v);
+      }
+      if (!localStorage.getItem("prasat_v3_settings")) {
+        const v = await dbGet<AppSettings>("prasat_v3_settings");
+        if (v) setSettings({ ...defaultSettings, ...v, meetingDates: v.meetingDates || {} });
+      }
+      if (!localStorage.getItem("prasat_v3_auditlogs")) {
+        const v = await dbGet<AuditLog[]>("prasat_v3_auditlogs");
+        if (v && v.length > 0) setAuditLogs(v);
+      }
+      setIsDbHydrated(true);
+    })();
+  }, []);
+
   useEffect(() => {
     localStorage.setItem("prasat_v3_members", JSON.stringify(members));
-  }, [members]);
+    if (isDbHydrated) void dbSet("prasat_v3_members", members);
+  }, [members, isDbHydrated]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_expenses", JSON.stringify(expenses));
-  }, [expenses]);
+    if (isDbHydrated) void dbSet("prasat_v3_expenses", expenses);
+  }, [expenses, isDbHydrated]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_bank", JSON.stringify(bankTransactions));
-  }, [bankTransactions]);
+    if (isDbHydrated) void dbSet("prasat_v3_bank", bankTransactions);
+  }, [bankTransactions, isDbHydrated]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_op2567p1", JSON.stringify(op2567p1));
-  }, [op2567p1]);
+    if (isDbHydrated) void dbSet("prasat_v3_op2567p1", op2567p1);
+  }, [op2567p1, isDbHydrated]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_op2567p2", JSON.stringify(op2567p2));
-  }, [op2567p2]);
+    if (isDbHydrated) void dbSet("prasat_v3_op2567p2", op2567p2);
+  }, [op2567p2, isDbHydrated]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_op2565", JSON.stringify(op2565));
-  }, [op2565]);
+    if (isDbHydrated) void dbSet("prasat_v3_op2565", op2565);
+  }, [op2565, isDbHydrated]);
+
+  // Ensure all registration fee income ("รับเงินค่าธรรมเนียมสมัครสมาชิกใหม่") is transferred to Operating Capital (op2567p1)
+  useEffect(() => {
+    // Normalize legacy descriptions if present
+    const hasLegacyExp = expenses.some(
+      (tx) => tx.description === "จ่ายค่าธรรมเนียมสมัครสมาชิกใหม่เข้าทุนดำเนินการ"
+    );
+    if (hasLegacyExp) {
+      setExpenses((prev) =>
+        prev.map((tx) =>
+          tx.description === "จ่ายค่าธรรมเนียมสมัครสมาชิกใหม่เข้าทุนดำเนินการ"
+            ? { ...tx, description: "จ่ายค่าธรรมเนียมไปทุนดำเนินการ" }
+            : tx
+        )
+      );
+      return;
+    }
+
+    const hasLegacyOp = op2567p1.some(
+      (tx) => tx.description === "รับค่าธรรมเนียมสมัครสมาชิกใหม่ (โอนเข้าทุนดำเนินการ)"
+    );
+    if (hasLegacyOp) {
+      setOp2567p1((prev) =>
+        prev.map((tx) =>
+          tx.description === "รับค่าธรรมเนียมสมัครสมาชิกใหม่ (โอนเข้าทุนดำเนินการ)"
+            ? { ...tx, description: "รับค่าธรรมเนียมสมัครสมาชิกใหม่" }
+            : tx
+        )
+      );
+      return;
+    }
+
+    const feeInByMonth = new Map<string, { amount: number; sampleDate: string }>();
+    for (const tx of expenses) {
+      if (tx.description === "รับเงินค่าธรรมเนียมสมัครสมาชิกใหม่" && (tx.income || 0) > 0) {
+        const p = parseDateParts(tx.date);
+        const key = p ? `${p.month}-${p.beYear}` : tx.date || "unknown";
+        const prev = feeInByMonth.get(key);
+        feeInByMonth.set(key, {
+          amount: (prev?.amount || 0) + (tx.income || 0),
+          sampleDate: prev?.sampleDate || tx.date,
+        });
+      }
+    }
+    if (feeInByMonth.size === 0) return;
+
+    const transferOutByMonth = new Map<string, number>();
+    for (const tx of expenses) {
+      if (
+        (tx.description === "จ่ายค่าธรรมเนียมไปทุนดำเนินการ" ||
+          tx.description === "จ่ายค่าธรรมเนียมสมัครสมาชิกใหม่เข้าทุนดำเนินการ") &&
+        (tx.expense || 0) > 0
+      ) {
+        const p = parseDateParts(tx.date);
+        const key = p ? `${p.month}-${p.beYear}` : tx.date || "unknown";
+        transferOutByMonth.set(key, (transferOutByMonth.get(key) || 0) + (tx.expense || 0));
+      }
+    }
+
+    const missingExpenseTransfers: ExpenseTransaction[] = [];
+    let nextExpId = Math.max(0, ...expenses.map((t) => t.id)) + 1;
+    feeInByMonth.forEach((info, key) => {
+      const alreadyOut = transferOutByMonth.get(key) || 0;
+      const diff = info.amount - alreadyOut;
+      if (diff > 0) {
+        missingExpenseTransfers.push({
+          id: nextExpId++,
+          date: formatThaiDate(info.sampleDate) || info.sampleDate,
+          description: "จ่ายค่าธรรมเนียมไปทุนดำเนินการ",
+          income: 0,
+          expense: diff,
+        });
+      }
+    });
+    if (missingExpenseTransfers.length > 0) {
+      setExpenses((prev) => [...prev, ...missingExpenseTransfers]);
+    }
+
+    const opInByMonth = new Map<string, number>();
+    for (const tx of op2567p1) {
+      if (tx.description && tx.description.includes("ค่าธรรมเนียมสมัครสมาชิกใหม่") && (tx.income || 0) > 0) {
+        const p = parseDateParts(tx.date || tx.refDate);
+        const key = p ? `${p.month}-${p.beYear}` : tx.date || "unknown";
+        opInByMonth.set(key, (opInByMonth.get(key) || 0) + (tx.income || 0));
+      }
+    }
+
+    const missingOpTransfers: OperatingTransaction[] = [];
+    let nextOpId = Math.max(0, ...op2567p1.map((t) => t.id)) + 1;
+    feeInByMonth.forEach((info, key) => {
+      const alreadyOp = opInByMonth.get(key) || 0;
+      const diff = info.amount - alreadyOp;
+      if (diff > 0) {
+        missingOpTransfers.push({
+          id: nextOpId++,
+          date: formatThaiDate(info.sampleDate) || info.sampleDate,
+          description: "รับค่าธรรมเนียมสมัครสมาชิกใหม่",
+          income: diff,
+          expense: 0,
+        });
+      }
+    });
+    if (missingOpTransfers.length > 0) {
+      setOp2567p1((prev) => [...prev, ...missingOpTransfers]);
+    }
+  }, [expenses, op2567p1]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_settings", JSON.stringify(settings));
-  }, [settings]);
+    if (isDbHydrated) void dbSet("prasat_v3_settings", settings);
+  }, [settings, isDbHydrated]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_auditlogs", JSON.stringify(auditLogs));
-  }, [auditLogs]);
+    if (isDbHydrated) void dbSet("prasat_v3_auditlogs", auditLogs);
+  }, [auditLogs, isDbHydrated]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_darkmode", String(darkMode));
@@ -232,26 +468,126 @@ export default function App() {
   const currentMeetingKey = getMeetingDateKey(settings.fiscalYear, settings.monthName);
   const currentMeetingDateStr = settings.meetingDates?.[currentMeetingKey] || "";
 
+  const fyBeNum = parseInt(settings.fiscalYear, 10) || 2569;
+  const FISCAL_MONTH_TO_CALENDAR: Record<string, number> = {
+    "ต.ค.": 10,
+    "พ.ย.": 11,
+    "ธ.ค.": 12,
+    "ม.ค.": 1,
+    "ก.พ.": 2,
+    "มี.ค.": 3,
+    "เม.ย.": 4,
+    "พ.ค.": 5,
+    "มิ.ย.": 6,
+    "ก.ค.": 7,
+    "ส.ค.": 8,
+    "ก.ย.": 9,
+  };
+  const activeCalMonth = FISCAL_MONTH_TO_CALENDAR[activeShortMonth] || 10;
+  const activeMonthBeYear = activeCalMonth >= 10 ? fyBeNum - 1 : fyBeNum;
+  const activeMonthGregorianYear = activeMonthBeYear - 543;
+  const activeMonthDays = new Date(activeMonthGregorianYear, activeCalMonth, 0).getDate();
+  const activeMonthMm = String(activeCalMonth).padStart(2, "0");
+  const monthStartIso = `${activeMonthGregorianYear}-${activeMonthMm}-01`;
+  const monthEndIso = `${activeMonthGregorianYear}-${activeMonthMm}-${String(activeMonthDays).padStart(2, "0")}`;
+  const monthRangeLabel = `1/${activeMonthMm}/${activeMonthBeYear} - ${activeMonthDays}/${activeMonthMm}/${activeMonthBeYear}`;
+
+  useEffect(() => {
+    setMeetingDateDraft(currentMeetingDateStr);
+    setMeetingDateError("");
+  }, [currentMeetingKey, currentMeetingDateStr]);
+
+  useEffect(() => {
+    if (!(activeTab === "income" && incomeDocTab === "ledger")) {
+      setIsMeetingPopoverOpen(false);
+      setMeetingDateError("");
+    }
+  }, [activeTab, incomeDocTab]);
+
   const handleGlobalMonthChange = (shortMo: string) => {
     const fullMo = getFullMonthName(shortMo);
     setSettings((prev) => ({ ...prev, monthName: fullMo }));
   };
 
-  const handleMeetingDateChange = (christDate: string) => {
-    const iso = toIsoDateString(christDate);
-    const formatted = iso ? formatThaiDate(iso) : "";
+  const handleStepMonth = (delta: -1 | 1) => {
     setSettings((prev) => {
-      const nextDates = { ...(prev.meetingDates || {}) };
-      if (formatted) {
-        nextDates[currentMeetingKey] = formatted;
-      } else {
-        delete nextDates[currentMeetingKey];
+      const currentShort = getShortMonthName(prev.monthName);
+      const currentIdx = FISCAL_MONTHS.indexOf(currentShort);
+      const idx = currentIdx >= 0 ? currentIdx : 0;
+      const nextIdx = idx + delta;
+      const currentFy = parseInt(prev.fiscalYear, 10) || 2569;
+
+      if (nextIdx < 0) {
+        return {
+          ...prev,
+          fiscalYear: String(currentFy - 1),
+          monthName: FULL_FISCAL_MONTHS[11],
+        };
       }
-      return { ...prev, meetingDates: nextDates };
+      if (nextIdx > 11) {
+        return {
+          ...prev,
+          fiscalYear: String(currentFy + 1),
+          monthName: FULL_FISCAL_MONTHS[0],
+        };
+      }
+      return {
+        ...prev,
+        monthName: FULL_FISCAL_MONTHS[nextIdx],
+      };
     });
-    if (formatted) {
-      logAction("ตั้งค่าวันประชุม", `กำหนดวันประชุมตัดรอบเดือน ${settings.monthName} ปีงบ ${settings.fiscalYear}: ${formatted}`);
+  };
+
+  const commitMeetingDate = (rawDate: string): boolean => {
+    const trimmed = rawDate.trim();
+    if (!trimmed) {
+      setSettings((prev) => {
+        const nextDates = { ...(prev.meetingDates || {}) };
+        delete nextDates[currentMeetingKey];
+        return { ...prev, meetingDates: nextDates };
+      });
+      setMeetingDateDraft("");
+      setMeetingDateError("");
+      return true;
     }
+
+    // Auto-append active month/year if user typed just day (e.g. "25") or d/m (e.g. "25/12")
+    let candidate = trimmed;
+    const dayOnly = trimmed.match(/^(\d{1,2})$/);
+    const dmOnly = trimmed.match(/^(\d{1,2})\/(\d{1,2})$/);
+    if (dayOnly) {
+      candidate = `${parseInt(dayOnly[1], 10)}/${activeMonthMm}/${activeMonthBeYear}`;
+    } else if (dmOnly) {
+      const m = parseInt(dmOnly[2], 10);
+      if (m >= 1 && m <= 12) {
+        const autoYear = m >= 10 ? fyBeNum - 1 : fyBeNum;
+        candidate = `${parseInt(dmOnly[1], 10)}/${String(m).padStart(2, "0")}/${autoYear}`;
+      }
+    } else {
+      candidate = formatSmartThaiDateInput(trimmed) || trimmed;
+    }
+
+    const iso = toIsoDateString(candidate);
+    if (!iso || iso < monthStartIso || iso > monthEndIso) {
+      setMeetingDateError(`เดือน${settings.monthName} กรอกได้เฉพาะ ${monthRangeLabel}`);
+      return false;
+    }
+
+    const formattedThai = formatThaiDate(iso);
+    setSettings((prev) => ({
+      ...prev,
+      meetingDates: {
+        ...(prev.meetingDates || {}),
+        [currentMeetingKey]: formattedThai,
+      },
+    }));
+    setMeetingDateDraft(formattedThai);
+    setMeetingDateError("");
+    logAction(
+      "ตั้งค่าวันประชุม",
+      `กำหนดวันประชุมตัดรอบเดือน ${settings.monthName} ปีงบ ${settings.fiscalYear}: ${formattedThai}`
+    );
+    return true;
   };
 
   const handleClearMeetingDate = () => {
@@ -260,6 +596,8 @@ export default function App() {
       delete nextDates[currentMeetingKey];
       return { ...prev, meetingDates: nextDates };
     });
+    setMeetingDateDraft("");
+    setMeetingDateError("");
     setIsMeetingPopoverOpen(false);
   };
 
@@ -309,6 +647,17 @@ export default function App() {
 
       const computed = computeMonthlyMembers(members, expenses, settings, targetMonth);
       const updatedAgg = aggregateMembersBySchool(computed.updatedMembers);
+      const hasPostMeetingUpdates = computed.updatedMembers.some((u, idx) => {
+        const b = computed.baselineMembers[idx];
+        if (!b) return true;
+        return (
+          u.stockMonthly !== b.stockMonthly ||
+          u.loanNormalPay !== b.loanNormalPay ||
+          u.loanEmergencyPay !== b.loanEmergencyPay ||
+          u.loanInterest !== b.loanInterest ||
+          u.updatedTotalStock !== b.updatedTotalStock
+        );
+      });
       const operatingCapitalTotal = op2567p1.reduce(
         (sum, tx, idx) => (idx === 0 ? tx.income : sum + tx.income - tx.expense),
         0
@@ -328,6 +677,7 @@ export default function App() {
           shareSchool="กลุ่มโรงเรียนปราสาท"
           selectedMonth={targetMonth}
           operatingCapital={operatingCapitalTotal}
+          isUpdatedPack={hasPostMeetingUpdates}
         />
       );
     },
@@ -337,145 +687,258 @@ export default function App() {
   // Backward-compatible alias
   const buildAllMonthPdf = buildMeetingPackPdf;
 
+  const headerSingleTitle =
+    activeTab === "income"
+      ? incomeDocTab === "billing"
+        ? "ใบเรียกเก็บประจำเดือน"
+        : incomeDocTab === "monthly_shares"
+        ? "บัญชีแสดงรายละเอียดค่าหุ้น"
+        : incomeDocTab === "bank_account"
+        ? "รายละเอียดบัญชีธนาคาร"
+        : "บัญชีรายรับ-รายจ่าย"
+      : activeTab === "members_profile"
+      ? "ทะเบียนข้อมูลสมาชิก"
+      : activeTab === "operating"
+      ? `บัญชีทุนดำเนินการ ประจำปีงบประมาณ ${settings.fiscalYear}`
+      : `ชุดเอกสารประชุม (${settings.monthName})`;
+
   const renderGlobalControls = () => (
-    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+    <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+      {activeTab === "income" && (
+        <>
+          {/* Previous Month Button */}
+          <button
+            type="button"
+            onClick={() => handleStepMonth(-1)}
+            aria-label="เดือนก่อนหน้า"
+            title="เดือนก่อนหน้า"
+            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/60 hover:text-[#00b074] active:scale-95 transition-all shrink-0"
+          >
+            <ChevronLeft size={17} />
+          </button>
+
       {/* Unified Segmented Period Capsule: Month | Fiscal Year | Meeting Cutoff Calendar */}
       <div
         ref={meetingPopoverRef}
-        className="relative flex items-center h-8 sm:h-9 rounded-xl bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700/80 divide-x divide-zinc-200/90 dark:divide-zinc-700/80 shadow-2xs"
+        className="relative flex items-center h-9 sm:h-10 rounded-xl bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700/80 divide-x divide-zinc-200/90 dark:divide-zinc-700/80 shadow-2xs"
       >
         {/* 1. Fiscal Year Input */}
-        <label className="flex items-center gap-1 h-full px-1.5 sm:px-2.5 hover:bg-zinc-200/50 dark:hover:bg-zinc-700/40 rounded-l-xl transition-colors">
-          <span className="hidden sm:inline text-[10px] font-bold text-zinc-500 dark:text-zinc-400 select-none whitespace-nowrap">ปีงบ</span>
+        <label className="flex items-center gap-1.5 h-full px-2 sm:px-3 hover:bg-zinc-200/50 dark:hover:bg-zinc-700/40 rounded-l-xl transition-colors">
+          <span className="hidden sm:inline text-xs md:text-sm font-bold text-zinc-500 dark:text-zinc-400 select-none whitespace-nowrap">ปีงบ</span>
           <input
             type="text"
             inputMode="numeric"
             value={settings.fiscalYear}
             onChange={(e) => setSettings({ ...settings, fiscalYear: e.target.value })}
             aria-label="ปีงบประมาณ"
-            className="w-[36px] sm:w-[40px] bg-transparent text-[12px] sm:text-xs font-bold text-zinc-900 dark:text-zinc-100 focus:outline-none text-center tabular-nums"
+            className="w-[44px] sm:w-[52px] bg-transparent text-sm md:text-base font-bold text-zinc-900 dark:text-zinc-100 focus:outline-none text-center tabular-nums"
             placeholder="พ.ศ."
           />
         </label>
 
-        {/* 2. Short Thai Month Selector */}
-        <label className="relative flex items-center h-full pl-2 pr-4 sm:pl-2.5 sm:pr-5 cursor-pointer hover:bg-zinc-200/50 dark:hover:bg-zinc-700/40 transition-colors">
-          <select
-            value={activeShortMonth}
-            onChange={(e) => handleGlobalMonthChange(e.target.value)}
+        {/* 2. Custom Thai Fiscal Month Selector */}
+        <div
+          ref={monthMenuRef}
+          onMouseEnter={() => setIsMonthMenuOpen(true)}
+          onMouseLeave={() => setIsMonthMenuOpen(false)}
+          className="relative h-full flex items-center"
+        >
+          <button
+            type="button"
+            onClick={() => setIsMonthMenuOpen((v) => !v)}
             aria-label="เลือกเดือนงบประมาณ"
-            className="appearance-none bg-transparent text-[12px] sm:text-xs font-bold text-zinc-900 dark:text-zinc-100 focus:outline-none cursor-pointer pr-0.5 leading-none"
+            aria-expanded={isMonthMenuOpen}
+            className="h-full inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 text-sm md:text-base font-bold text-zinc-900 dark:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-zinc-700/40 transition-colors cursor-pointer whitespace-nowrap"
           >
-            {FISCAL_MONTHS.map((m, idx) => (
-              <option key={m} value={m} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100">
-                {isDesktop ? FULL_FISCAL_MONTHS[idx] : m}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            size={12}
-            className="pointer-events-none absolute right-1 sm:right-1.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400"
-          />
-        </label>
+            <span>
+              {isDesktop
+                ? FULL_FISCAL_MONTHS[Math.max(0, FISCAL_MONTHS.indexOf(activeShortMonth))]
+                : activeShortMonth}
+            </span>
+            <ChevronDown
+              size={15}
+              className={`text-zinc-500 dark:text-zinc-400 transition-transform duration-200 ${
+                isMonthMenuOpen ? "rotate-180 text-[#00b074]" : ""
+              }`}
+            />
+          </button>
 
-        {/* 3. Monthly Meeting Cutoff Date Trigger */}
-        <button
-          type="button"
-          onClick={() => setIsMeetingPopoverOpen((prev) => !prev)}
-          aria-label="กำหนดวันประชุมประจำเดือน (วันตัดรอบยกยอด)"
-          title={
-            currentMeetingDateStr
-              ? `วันประชุมตัดรอบ: ${currentMeetingDateStr}`
-              : "กำหนดวันประชุมประจำเดือน (วันตัดรอบยกยอด)"
-          }
-          className={`relative h-full px-2 sm:px-2.5 flex items-center justify-center gap-1.5 rounded-r-xl transition-colors ${
-            currentMeetingDateStr
+          {isMonthMenuOpen && (
+            <div className="fixed sm:absolute right-3 sm:right-0 top-[56px] sm:top-full sm:pt-1.5 z-[90] w-[220px] sm:w-[240px]">
+              <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-700/80 rounded-2xl shadow-2xl p-1.5">
+                <div className="px-3 py-2 mb-1 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
+                  <span className="text-sm font-bold text-zinc-500 dark:text-zinc-400">
+                    เลือกเดือน (ปีงบ {settings.fiscalYear})
+                  </span>
+                </div>
+                <div className="flex flex-col gap-0.5 max-h-[65vh] overflow-y-auto">
+                  {FISCAL_MONTHS.map((m, idx) => {
+                    const active = m === activeShortMonth;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          handleGlobalMonthChange(m);
+                          setIsMonthMenuOpen(false);
+                        }}
+                        className={`w-full px-3 py-2 rounded-xl text-base font-semibold transition-colors cursor-pointer text-left flex items-center justify-between ${
+                          active
+                            ? "bg-[#00b074] text-white font-bold shadow-xs"
+                            : "text-zinc-700 dark:text-zinc-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 hover:text-[#008c5c]"
+                        }`}
+                      >
+                        <span>{FULL_FISCAL_MONTHS[idx]}</span>
+                        {active && <span className="w-2 h-2 rounded-full bg-white shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 3. Monthly Meeting Cutoff Date Inline Expandable Input (only on บัญชีรายรับ-รายจ่าย) */}
+        {activeTab === "income" && incomeDocTab === "ledger" && (
+        <div
+          className={`relative h-full flex items-center rounded-r-xl transition-colors ${
+            currentMeetingDateStr || isMeetingPopoverOpen
               ? "bg-emerald-50/90 dark:bg-emerald-950/50 text-[#00b074] dark:text-emerald-400"
               : "text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/50 dark:hover:bg-zinc-700/40 hover:text-[#00b074]"
           }`}
         >
-          <Calendar size={14} className="shrink-0" />
-          {currentMeetingDateStr && (
-            <span className="hidden md:inline text-[11px] font-bold font-mono tabular-nums whitespace-nowrap">
-              {currentMeetingDateStr}
-            </span>
-          )}
-          {currentMeetingDateStr && (
-            <span className="md:hidden absolute top-1 right-1 w-2 h-2 rounded-full bg-[#00b074] ring-2 ring-white dark:ring-zinc-900" />
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMeetingDateDraft(currentMeetingDateStr);
+              setMeetingDateError("");
+              setIsMeetingPopoverOpen((prev) => !prev);
+            }}
+            aria-label="กำหนดวันประชุมประจำเดือน"
+            title={
+              currentMeetingDateStr
+                ? `วันประชุมตัดรอบ: ${currentMeetingDateStr}`
+                : `คลิกเพื่อพิมพ์วันประชุม (${monthRangeLabel})`
+            }
+            className="h-full px-2.5 sm:px-3 flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Calendar size={16} className="shrink-0" />
+            {!isMeetingPopoverOpen && currentMeetingDateStr && (
+              <span className="hidden md:inline text-sm font-bold font-mono tabular-nums whitespace-nowrap">
+                {currentMeetingDateStr}
+              </span>
+            )}
+            {!isMeetingPopoverOpen && currentMeetingDateStr && (
+              <span className="md:hidden w-2 h-2 rounded-full bg-[#00b074]" />
+            )}
+          </button>
 
-        {/* Monthly Meeting Cutoff Popover */}
-        {isMeetingPopoverOpen && (
-          <div className="fixed sm:absolute right-3 sm:right-0 top-[56px] sm:top-full sm:mt-2 z-[90] w-[280px] sm:w-[300px] bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-2xl shadow-2xl p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-100 dark:border-zinc-800">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Calendar size={15} className="text-[#00b074] shrink-0" />
-                <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">
-                  วันประชุมตัดรอบ ({activeShortMonth} {settings.fiscalYear})
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsMeetingPopoverOpen(false)}
-                aria-label="ปิด"
-                className="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-              >
-                <X size={15} />
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-zinc-500 dark:text-zinc-400">
-                วันที่ประชุมประจำเดือน (DD/MM/YYYY)
-              </label>
-              <ThaiDatePicker
-                value={toIsoDateString(currentMeetingDateStr)}
-                onChange={(christDate) => handleMeetingDateChange(christDate)}
-                inputProps={{
-                  className:
-                    "w-full px-3 py-2 rounded-xl text-xs font-bold font-mono tabular-nums border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-[#00b074]",
-                  displayFormat: "DD/MM/YYYY",
-                  placeholder: "เลือกวันที่ประชุม...",
+          {isMeetingPopoverOpen && (
+            <div className="flex items-center pr-1.5 gap-1">
+              <input
+                type="text"
+                inputMode="numeric"
+                autoFocus
+                value={meetingDateDraft}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(/[^\d/]/g, "").slice(0, 10);
+                  setMeetingDateDraft(cleaned);
+                  if (meetingDateError) setMeetingDateError("");
                 }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (commitMeetingDate(meetingDateDraft)) {
+                      setIsMeetingPopoverOpen(false);
+                    }
+                  } else if (e.key === "Escape") {
+                    setMeetingDateDraft(currentMeetingDateStr);
+                    setMeetingDateError("");
+                    setIsMeetingPopoverOpen(false);
+                  }
+                }}
+                onBlur={() => {
+                  commitMeetingDate(meetingDateDraft);
+                }}
+                placeholder={`1/${activeMonthMm}/${activeMonthBeYear}`}
+                aria-label="วันประชุมตัดรอบ"
+                className={`w-[104px] sm:w-[116px] bg-transparent text-sm md:text-base font-bold font-mono tabular-nums focus:outline-none placeholder:text-zinc-400 placeholder:font-normal ${
+                  meetingDateError ? "text-rose-600 dark:text-rose-400" : "text-zinc-900 dark:text-zinc-100"
+                }`}
               />
-              <p className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                รายการที่บันทึกหลังวันที่ประชุมนี้จะถูกยกยอดไปแสดงในบัญชีเดือนถัดไปอัตโนมัติ
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1">
-              {currentMeetingDateStr ? (
-                <button
-                  type="button"
-                  onClick={handleClearMeetingDate}
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-                >
-                  ล้างวันตัดรอบ
-                </button>
-              ) : (
-                <span />
-              )}
               <button
                 type="button"
-                onClick={() => setIsMeetingPopoverOpen(false)}
-                className="px-3.5 py-1.5 rounded-xl bg-[#00b074] hover:bg-[#009662] text-white text-xs font-bold transition-colors"
+                onClick={() => {
+                  if (currentMeetingDateStr || meetingDateDraft) {
+                    handleClearMeetingDate();
+                  } else {
+                    setIsMeetingPopoverOpen(false);
+                  }
+                }}
+                aria-label={currentMeetingDateStr || meetingDateDraft ? "ล้างวันตัดรอบ" : "ปิด"}
+                title={currentMeetingDateStr || meetingDateDraft ? "ล้างวันตัดรอบ" : "ปิด"}
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-zinc-400 hover:text-rose-600 hover:bg-white/70 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
               >
-                เสร็จสิ้น
+                <X size={14} />
               </button>
             </div>
-          </div>
+          )}
+
+          {isMeetingPopoverOpen && meetingDateError && (
+            <div className="absolute top-full right-0 mt-2 z-50 bg-rose-50 dark:bg-rose-950/90 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-sm font-bold px-3.5 py-2 rounded-2xl shadow-xl whitespace-nowrap">
+              {meetingDateError}
+            </div>
+          )}
+        </div>
         )}
       </div>
 
-      {/* Dark Mode Toggle */}
-      <button
-        onClick={() => setDarkMode(!darkMode)}
-        aria-label="สลับโหมดสี"
-        className="w-8 h-8 sm:w-9 sm:h-9 flex items-center justify-center rounded-xl bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 active:scale-95 transition-transform shrink-0"
-      >
-        {darkMode ? <Sun size={15} className="text-amber-500" /> : <Moon size={15} className="text-emerald-600" />}
-      </button>
+          {/* Next Month Button */}
+          <button
+            type="button"
+            onClick={() => handleStepMonth(1)}
+            aria-label="เดือนถัดไป"
+            title="เดือนถัดไป"
+            className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/60 hover:text-[#00b074] active:scale-95 transition-all shrink-0"
+          >
+            <ChevronRight size={17} />
+          </button>
+        </>
+      )}
+
+      {/* Optional Topbar Search Button */}
+      {headerSearch && (
+        <button
+          type="button"
+          onClick={headerSearch.onClick}
+          aria-label={headerSearch.ariaLabel || "ค้นหา"}
+          title={headerSearch.title || "ค้นหา"}
+          className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-zinc-100/90 dark:bg-zinc-800/90 border border-zinc-200/90 dark:border-zinc-700/80 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/60 hover:text-[#00b074] active:scale-95 transition-all shrink-0 cursor-pointer"
+        >
+          <Search size={17} />
+        </button>
+      )}
+
+      {/* Print Button (replaces Dark Mode Toggle) */}
+      <HoldPrintButton
+        getSingleDocument={() =>
+          headerPrintRef.current ? headerPrintRef.current.getSingleDocument() : buildMeetingPackPdf()
+        }
+        getMeetingPackDocument={() =>
+          headerPrintRef.current?.getMeetingPackDocument
+            ? headerPrintRef.current.getMeetingPackDocument()
+            : buildMeetingPackPdf()
+        }
+        getUpdatedPackDocument={() =>
+          headerPrintRef.current?.getUpdatedPackDocument
+            ? headerPrintRef.current.getUpdatedPackDocument()
+            : buildUpdatedPackPdf()
+        }
+        selectedMonthLabel={settings.monthName}
+        singleTitle={headerPrintMeta.singleTitle || headerSingleTitle}
+        className="!w-9 !h-9 sm:!w-10 sm:!h-10 !p-0 !rounded-xl flex items-center justify-center"
+      />
     </div>
   );
 
@@ -484,19 +947,19 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#f4f4f5] dark:bg-zinc-950 flex transition-colors duration-200 overflow-x-hidden" id="application-root">
-      {/* 1. Sidebar - Desktop view */}
-      <aside className="hidden md:flex flex-col group w-20 hover:w-64 bg-zinc-100 dark:bg-zinc-900 border-r border-zinc-200/80 dark:border-zinc-800/80 shrink-0 sticky top-0 h-screen transition-all duration-300 z-30 overflow-hidden">
+      {/* 1. Sidebar - Desktop view (always expanded) */}
+      <aside className="hidden md:flex flex-col w-64 bg-zinc-100 dark:bg-zinc-900 border-r border-zinc-200/80 dark:border-zinc-800/80 shrink-0 sticky top-0 h-screen z-30 overflow-hidden">
         {/* Sidebar Brand Header */}
-        <div className="h-16 flex items-center px-4 border-b border-zinc-200/50 dark:border-zinc-800 gap-3 min-w-[16rem]">
-          <div className="flex items-center gap-2 px-3 py-2 bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-2xl w-full shadow-xs">
+        <div className="h-16 flex items-center px-4 border-b border-zinc-200/50 dark:border-zinc-800 gap-3">
+          <div className="flex items-center gap-2.5 px-3 py-2 bg-white dark:bg-zinc-800 border border-zinc-200/80 dark:border-zinc-700/80 rounded-2xl w-full shadow-xs">
             <div className="p-1.5 bg-[#00b074] rounded-xl text-white shrink-0">
-              <Coins size={14} />
+              <Coins size={16} />
             </div>
-            <div className="flex flex-col overflow-hidden transition-opacity duration-300 opacity-0 group-hover:opacity-100">
-              <span className="font-bold text-[11px] text-zinc-800 dark:text-zinc-100 tracking-tight leading-4 truncate">
+            <div className="flex flex-col overflow-hidden">
+              <span className="font-bold text-base text-zinc-800 dark:text-zinc-100 tracking-tight leading-5 truncate">
                 ออมทรัพย์ปราสาท
               </span>
-              <span className="text-[9px] text-zinc-400 font-medium leading-3 mt-0.5 truncate">
+              <span className="text-sm text-zinc-500 font-medium leading-4 mt-0.5 truncate">
                 กลุ่มโรงเรียนปราสาท
               </span>
             </div>
@@ -504,65 +967,65 @@ export default function App() {
         </div>
 
         {/* Sidebar Nav Items */}
-        <nav className="flex-1 px-3 py-6 space-y-1.5 min-w-[16rem]">
+        <nav className="flex-1 px-3 py-6 space-y-1.5">
           <button
             onClick={() => navigateTo("dashboard")}
-            className={`w-64 md:w-auto md:group-hover:w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-semibold cursor-pointer transition-all duration-200 overflow-hidden border whitespace-nowrap ${
+            className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-sm md:text-base font-semibold cursor-pointer transition-all duration-200 border whitespace-nowrap ${
               activeTab === "dashboard"
                 ? "bg-white dark:bg-zinc-800 text-[#00b074] dark:text-emerald-400 border-zinc-200/60 dark:border-zinc-700/60 shadow-xs font-bold"
-                : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
+                : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
             }`}
           >
-            <LayoutDashboard size={18} className="shrink-0 ml-0.5" />
-            <span className="whitespace-nowrap transition-opacity duration-300 opacity-0 group-hover:opacity-100">แดชบอร์ด</span>
+            <LayoutDashboard size={20} className="shrink-0 ml-0.5" />
+            <span className="whitespace-nowrap">แดชบอร์ด</span>
           </button>
 
           <button
             onClick={() => navigateTo("members_profile")}
-            className={`w-64 md:w-auto md:group-hover:w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-semibold cursor-pointer transition-all duration-200 overflow-hidden border whitespace-nowrap ${
+            className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-sm md:text-base font-semibold cursor-pointer transition-all duration-200 border whitespace-nowrap ${
               activeTab === "members_profile"
                 ? "bg-white dark:bg-zinc-800 text-[#00b074] dark:text-emerald-400 border-zinc-200/60 dark:border-zinc-700/60 shadow-xs font-bold"
-                : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
+                : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
             }`}
           >
-            <Users size={18} className="shrink-0 ml-0.5" />
-            <span className="whitespace-nowrap transition-opacity duration-300 opacity-0 group-hover:opacity-100">สมาชิก</span>
+            <Users size={20} className="shrink-0 ml-0.5" />
+            <span className="whitespace-nowrap">สมาชิก</span>
           </button>
 
           <button
             onClick={() => navigateTo("income")}
-            className={`w-64 md:w-auto md:group-hover:w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-semibold cursor-pointer transition-all duration-200 overflow-hidden border whitespace-nowrap ${
+            className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-sm md:text-base font-semibold cursor-pointer transition-all duration-200 border whitespace-nowrap ${
               activeTab === "income"
                 ? "bg-white dark:bg-zinc-800 text-[#00b074] dark:text-emerald-400 border-zinc-200/60 dark:border-zinc-700/60 shadow-xs font-bold"
-                : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
+                : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
             }`}
           >
-            <Wallet size={18} className="shrink-0 ml-0.5" />
-            <span className="whitespace-nowrap transition-opacity duration-300 opacity-0 group-hover:opacity-100">บัญชีรายรับ-รายจ่าย</span>
+            <Wallet size={20} className="shrink-0 ml-0.5" />
+            <span className="whitespace-nowrap">บัญชีรายรับ-รายจ่าย</span>
           </button>
 
           <button
             onClick={() => navigateTo("operating")}
-            className={`w-64 md:w-auto md:group-hover:w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-semibold cursor-pointer transition-all duration-200 overflow-hidden border whitespace-nowrap ${
+            className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-sm md:text-base font-semibold cursor-pointer transition-all duration-200 border whitespace-nowrap ${
               activeTab === "operating"
                 ? "bg-white dark:bg-zinc-800 text-[#00b074] dark:text-emerald-400 border-zinc-200/60 dark:border-zinc-700/60 shadow-xs font-bold"
-                : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
+                : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
             }`}
           >
-            <CreditCard size={18} className="shrink-0 ml-0.5" />
-            <span className="whitespace-nowrap transition-opacity duration-300 opacity-0 group-hover:opacity-100">ทุนดำเนินการ</span>
+            <CreditCard size={20} className="shrink-0 ml-0.5" />
+            <span className="whitespace-nowrap">ทุนดำเนินการ</span>
           </button>
 
           <button
             onClick={() => navigateTo("settings")}
-            className={`w-64 md:w-auto md:group-hover:w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-semibold cursor-pointer transition-all duration-200 overflow-hidden border whitespace-nowrap ${
+            className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl text-sm md:text-base font-semibold cursor-pointer transition-all duration-200 border whitespace-nowrap ${
               activeTab === "settings"
                 ? "bg-white dark:bg-zinc-800 text-[#00b074] dark:text-emerald-400 border-zinc-200/60 dark:border-zinc-700/60 shadow-xs font-bold"
-                : "text-zinc-500 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
+                : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/30 hover:text-zinc-900 dark:hover:text-zinc-200 border-transparent"
             }`}
           >
-            <SettingsIcon size={18} className="shrink-0 ml-0.5" />
-            <span className="whitespace-nowrap transition-opacity duration-300 opacity-0 group-hover:opacity-100">ตั้งค่า</span>
+            <SettingsIcon size={20} className="shrink-0 ml-0.5" />
+            <span className="whitespace-nowrap">ตั้งค่า</span>
           </button>
         </nav>
       </aside>
@@ -571,61 +1034,99 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible">
         {/* Global Top Header (Mobile 52px + Desktop 64px) */}
         <header className="flex h-[52px] md:h-16 bg-white/95 dark:bg-zinc-900/95 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800 items-center justify-between gap-2 px-2.5 sm:px-4 md:px-10 shrink-0 sticky top-0 z-40">
-          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-            <div
-              className={`w-7 h-7 sm:w-8 sm:h-8 md:hidden bg-[#00b074] rounded-lg sm:rounded-xl items-center justify-center text-white shrink-0 shadow-2xs ${
-                activeTab === "income" ? "hidden sm:flex" : "flex"
-              }`}
-            >
-              <Coins size={15} />
-            </div>
-            <span
-              className={`font-bold text-[13.5px] sm:text-base text-zinc-900 dark:text-zinc-100 tracking-tight whitespace-nowrap shrink-0 ${
-                activeTab === "income" ? "hidden sm:inline" : "truncate"
-              }`}
-            >
-              ออมทรัพย์ปราสาท
-            </span>
-
-            {activeTab === "income" && (
-              <>
-                <span className="hidden sm:block h-5 w-px bg-zinc-200 dark:bg-zinc-700 shrink-0" />
-                <label className="relative inline-flex items-center gap-1.5 sm:gap-2 min-w-0 group cursor-pointer rounded-xl py-1 pr-6 sm:pr-7 pl-1 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 transition-colors">
-                  <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-900/50 text-[#00b074] flex items-center justify-center shrink-0">
-                    {incomeDocTab === "ledger" && <Wallet size={15} />}
-                    {incomeDocTab === "billing" && <FileText size={15} />}
-                    {incomeDocTab === "monthly_shares" && <Coins size={15} />}
-                    {incomeDocTab === "bank_account" && <Landmark size={15} />}
+          <div className="flex items-center gap-2 min-w-0">
+            {activeTab === "income" ? (
+              <div
+                ref={incomeDocMenuRef}
+                onMouseEnter={() => setIsIncomeDocMenuOpen(true)}
+                onMouseLeave={() => setIsIncomeDocMenuOpen(false)}
+                className="relative inline-flex items-center min-w-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => setIsIncomeDocMenuOpen((v) => !v)}
+                  aria-label="เลือกประเภทเอกสารบัญชี"
+                  aria-expanded={isIncomeDocMenuOpen}
+                  className="inline-flex items-center gap-2 min-w-0 cursor-pointer rounded-xl py-1.5 pr-2.5 pl-1.5 hover:bg-zinc-100/90 dark:hover:bg-zinc-800/70 transition-colors"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-900/50 text-[#00b074] flex items-center justify-center shrink-0">
+                    {incomeDocTab === "ledger" && <Wallet size={16} />}
+                    {incomeDocTab === "billing" && <FileText size={16} />}
+                    {incomeDocTab === "monthly_shares" && <Coins size={16} />}
+                    {incomeDocTab === "bank_account" && <Landmark size={16} />}
                   </span>
-                  <select
-                    value={incomeDocTab}
-                    onChange={(e) =>
-                      setIncomeDocTab(
-                        e.target.value as "ledger" | "billing" | "monthly_shares" | "bank_account"
-                      )
-                    }
-                    aria-label="เลือกประเภทเอกสารบัญชี"
-                    className="appearance-none bg-transparent text-[13.5px] sm:text-[15px] md:text-base font-bold tracking-tight text-zinc-900 dark:text-zinc-50 focus:outline-none cursor-pointer truncate pr-1 min-w-0"
-                  >
-                    <option value="ledger" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 text-sm">
-                      บัญชีรายรับ-รายจ่าย
-                    </option>
-                    <option value="billing" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 text-sm">
-                      ใบเรียกเก็บประจำเดือน
-                    </option>
-                    <option value="monthly_shares" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 text-sm">
-                      บัญชีแสดงรายละเอียดค่าหุ้น
-                    </option>
-                    <option value="bank_account" className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 text-sm">
-                      รายละเอียดบัญชีธนาคาร
-                    </option>
-                  </select>
+                  <span className="text-base md:text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50 truncate">
+                    {incomeDocTab === "ledger" && "บัญชีรายรับ-รายจ่าย"}
+                    {incomeDocTab === "billing" && "ใบเรียกเก็บประจำเดือน"}
+                    {incomeDocTab === "monthly_shares" && "บัญชีแสดงรายละเอียดค่าหุ้น"}
+                    {incomeDocTab === "bank_account" && "รายละเอียดบัญชีธนาคาร"}
+                  </span>
                   <ChevronDown
-                    size={15}
-                    className="pointer-events-none absolute right-1 sm:right-1.5 top-1/2 -translate-y-1/2 text-zinc-400 group-hover:text-[#00b074] transition-colors"
+                    size={18}
+                    className={`text-zinc-500 dark:text-zinc-400 shrink-0 transition-transform duration-200 ${
+                      isIncomeDocMenuOpen ? "rotate-180 text-[#00b074]" : ""
+                    }`}
                   />
-                </label>
-              </>
+                </button>
+
+                {isIncomeDocMenuOpen && (
+                  <div className="absolute left-0 top-full pt-1.5 z-50 w-72 sm:w-80">
+                    <div className="bg-white dark:bg-zinc-900 border border-zinc-200/90 dark:border-zinc-700/80 rounded-2xl shadow-2xl p-1.5 space-y-1">
+                      {[
+                        { id: "ledger" as const, label: "บัญชีรายรับ-รายจ่าย", icon: Wallet },
+                        { id: "billing" as const, label: "ใบเรียกเก็บประจำเดือน", icon: FileText },
+                        { id: "monthly_shares" as const, label: "บัญชีแสดงรายละเอียดค่าหุ้น", icon: Coins },
+                        { id: "bank_account" as const, label: "รายละเอียดบัญชีธนาคาร", icon: Landmark },
+                      ].map((item) => {
+                        const Icon = item.icon;
+                        const active = incomeDocTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setIncomeDocTab(item.id);
+                              setIsIncomeDocMenuOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-base font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? "bg-emerald-50 dark:bg-emerald-950/50 text-[#008c5c] dark:text-emerald-300 font-bold"
+                                : "text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800/70"
+                            }`}
+                          >
+                            <span
+                              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                                active
+                                  ? "bg-[#00b074] text-white"
+                                  : "bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400"
+                              }`}
+                            >
+                              <Icon size={16} />
+                            </span>
+                            <span className="flex-1 truncate">{item.label}</span>
+                            {active && <span className="w-2 h-2 rounded-full bg-[#00b074] shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-900/50 text-[#00b074] flex items-center justify-center shrink-0">
+                  {activeTab === "dashboard" && <LayoutDashboard size={16} />}
+                  {activeTab === "members_profile" && <Users size={16} />}
+                  {activeTab === "operating" && <Coins size={16} />}
+                  {activeTab === "settings" && <SettingsIcon size={16} />}
+                </span>
+                <span className="text-base md:text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-50 truncate">
+                  {activeTab === "dashboard" && "ภาพรวมการเงิน"}
+                  {activeTab === "members_profile" && "ข้อมูลสมาชิก"}
+                  {activeTab === "operating" && "บัญชีทุนดำเนินการ"}
+                  {activeTab === "settings" && "ตั้งค่าและจัดการระบบ"}
+                </span>
+              </div>
             )}
           </div>
 
@@ -647,6 +1148,8 @@ export default function App() {
               setExpenses={setExpenses}
               buildMeetingPackPdf={buildMeetingPackPdf}
               buildUpdatedPackPdf={buildUpdatedPackPdf}
+              registerHeaderPrint={registerHeaderPrint}
+              registerHeaderSearch={registerHeaderSearch}
             />
           )}
           {activeTab === "income" && (
@@ -667,6 +1170,8 @@ export default function App() {
               buildUpdatedPackPdf={buildUpdatedPackPdf}
               activeDocTab={incomeDocTab}
               setActiveDocTab={setIncomeDocTab}
+              registerHeaderPrint={registerHeaderPrint}
+              registerHeaderSearch={registerHeaderSearch}
             />
           )}
           {activeTab === "operating" && (
@@ -682,6 +1187,7 @@ export default function App() {
               buildAllMonthPdf={buildAllMonthPdf}
               buildMeetingPackPdf={buildMeetingPackPdf}
               buildUpdatedPackPdf={buildUpdatedPackPdf}
+              registerHeaderPrint={registerHeaderPrint}
             />
           )}
           {activeTab === "settings" && (
@@ -700,6 +1206,7 @@ export default function App() {
               buildAllMonthPdf={buildAllMonthPdf}
               buildMeetingPackPdf={buildMeetingPackPdf}
               buildUpdatedPackPdf={buildUpdatedPackPdf}
+              registerHeaderPrint={registerHeaderPrint}
             />
           )}
         </main>
@@ -729,7 +1236,7 @@ export default function App() {
                 }`}
               >
                 <Icon size={20} strokeWidth={isActive ? 2.4 : 1.9} />
-                <span className="text-[10px] leading-tight mt-0.5 whitespace-nowrap">
+                <span className="text-base leading-tight mt-0.5 whitespace-nowrap">
                   {item.label}
                 </span>
               </button>

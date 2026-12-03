@@ -4,6 +4,10 @@
 @theme {
   --font-sans: "Sarabun", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Sarabun", ui-serif, Georgia, serif;
+  --text-xs: 1rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -15,7 +19,23 @@ html, body, #root {
 
 body {
   font-family: "Sarabun", ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
   @apply bg-[#f4f4f5] text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 selection:bg-emerald-100 dark:selection:bg-emerald-900/30;
+}
+
+@media (min-width: 768px) {
+  body {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 639px) {
+  main input:not([data-compact-input]),
+  main select:not([data-compact-input]),
+  main textarea:not([data-compact-input]) {
+    font-size: 16px;
+  }
 }
 
 .tabular-nums {
