@@ -1,0 +1,8 @@
+{
+  "name": "Remix: ระบบสวัสดิการออมทรัพย์โรงเรียนปราสาท",
+  "description": "ระบบจัดการบัญชีแสดงรายรับ-รายจ่ายเงิน บัญชีทุนดำเนินการ และระบบพิมพ์รายงาน PDF สำหรับสวัสดิการออมทรัพย์กลุ่มโรงเรียนปราสาท",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
