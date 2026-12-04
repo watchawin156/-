@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { OperatingTransaction, AppSettings } from "../types";
 import { formatNum, formatThaiDate, thaiBahtText } from "../utils";
 import { PDFOperatingSingleDocument, paginateOperatingTransactions } from "./PDF";
@@ -126,30 +126,51 @@ export default function OperatingCapital({
 
   const targetMonthForPack = settings.monthName;
 
+  const printRef = useRef({
+    allTransactions,
+    settings,
+    targetMonthForPack,
+    buildMeetingPackPdf,
+    buildAllMonthPdf,
+    buildUpdatedPackPdf,
+  });
+  printRef.current = {
+    allTransactions,
+    settings,
+    targetMonthForPack,
+    buildMeetingPackPdf,
+    buildAllMonthPdf,
+    buildUpdatedPackPdf,
+  };
+
   useEffect(() => {
     if (!registerHeaderPrint) return;
     registerHeaderPrint({
       getSingleDocument: () => (
         <PDFOperatingSingleDocument
-          transactions={allTransactions}
-          settings={settings}
+          transactions={printRef.current.allTransactions}
+          settings={printRef.current.settings}
           selectedMonth="ทั้งหมด"
         />
       ),
-      getMeetingPackDocument: buildMeetingPackPdf
-        ? () => buildMeetingPackPdf(targetMonthForPack)
-        : buildAllMonthPdf
-        ? () => buildAllMonthPdf(targetMonthForPack)
+      getMeetingPackDocument: printRef.current.buildMeetingPackPdf
+        ? () => printRef.current.buildMeetingPackPdf!(printRef.current.targetMonthForPack)
+        : printRef.current.buildAllMonthPdf
+        ? () => printRef.current.buildAllMonthPdf!(printRef.current.targetMonthForPack)
         : undefined,
-      getUpdatedPackDocument: buildUpdatedPackPdf
-        ? () => buildUpdatedPackPdf(targetMonthForPack)
+      getUpdatedPackDocument: printRef.current.buildUpdatedPackPdf
+        ? () => printRef.current.buildUpdatedPackPdf!(printRef.current.targetMonthForPack)
         : undefined,
       selectedMonthLabel: targetMonthForPack,
       singleTitle: `บัญชีทุนดำเนินการ ประจำปีงบประมาณ ${settings.fiscalYear}`,
       singleFileName: `operating-capital-${settings.fiscalYear}`,
     });
+  }, [registerHeaderPrint, targetMonthForPack, settings.fiscalYear]);
+
+  useEffect(() => {
+    if (!registerHeaderPrint) return;
     return () => registerHeaderPrint(null);
-  });
+  }, [registerHeaderPrint]);
 
   return (
     <div className="space-y-3 sm:space-y-5 pb-20 sm:pb-6" id="operating-capital-ledgers">

@@ -76,6 +76,7 @@ export const PDFDocument1 = ({
     if (!desc) return false;
     const targets = [
       "รับเงินจากศูนย์วิชาการกลุ่ม",
+      "รับเงินจาก ศูนย์วิชาการกลุ่ม",
       "รับเงินจาก รร.นิคมสร้างตนเอง 2",
       "รับเงินจาก โรงเรียนนิคมสร้างตนเอง 2",
       "รับเงินจาก รร.บ้านปราสาททอง",
@@ -159,33 +160,30 @@ export const PDFDocument1 = ({
   })();
   const prevMonthName = getPreviousThaiMonth(currentMonthName);
 
-  processedTx.forEach((tx) => {
-    if (isGroupItem(tx.description)) {
-      if (!groupDate) groupDate = tx.date || "1 พ.ค. 67";
-      groupLastBalance = tx.balance;
-      groupChildren.push(tx);
+  const flushGroupChildren = () => {
+    if (groupChildren.length > 0 && !groupHeaderAdded) {
+      groupChildren.forEach((childTx, idx) => {
+        visualRows.push({
+          type: "item",
+          id: `child-${childTx.id}`,
+          tx: childTx,
+          displayDate: idx === 0 ? groupDate : "",
+          displayDescription: childTx.description,
+        });
+      });
+      groupHeaderAdded = true;
+      if (groupDate) lastTxDate = groupDate;
     }
-  });
+  };
 
   processedTx.forEach((tx) => {
     if (isGroupItem(tx.description)) {
-      if (!groupHeaderAdded) {
-        groupHeaderAdded = true;
-        if (groupDate) lastTxDate = groupDate;
-        groupChildren.forEach((childTx, idx) => {
-          visualRows.push({
-            type: "item",
-            id: `child-${childTx.id}`,
-            tx: {
-              ...childTx,
-              date: idx === 0 ? groupDate : "",
-            },
-            displayDate: idx === 0 ? groupDate : "",
-            displayDescription: childTx.description
-          });
-        });
-      }
+      if (!groupDate) groupDate = formatThaiDate(tx.date || "1 พ.ค. 67");
+      groupLastBalance = tx.balance;
+      groupChildren.push(tx);
     } else {
+      flushGroupChildren();
+
       let displayDate = "";
       let displayDescription = tx.description || "";
 
@@ -209,7 +207,12 @@ export const PDFDocument1 = ({
         lastWasNewMember = false;
         if (isResigned) {
           displayDate = "ลาออก";
-          displayDescription = displayDescription.replace("ลาออก", "").replace(/\s+/g, " ").trim();
+          displayDescription = displayDescription
+            .replace(/^จำหน่ายสมาชิก\s*\/\s*ลาออก\s*:?\s*/, "")
+            .replace(/^ลาออก\s*:?\s*/, "")
+            .replace("ลาออก", "")
+            .replace(/\s+/g, " ")
+            .trim();
           currentLoanType = "";
         } else if (isRepayment) {
           displayDate = "ชำระหนี้";
@@ -285,13 +288,19 @@ export const PDFDocument1 = ({
     }
   });
 
+  flushGroupChildren();
+
+  const isLedgerOpeningTx = (tx: any) =>
+    String(tx.id) === "monthly-opening" ||
+    (tx.id === 1 && (tx.date === "ยอดยกมา" || (tx.description && tx.description.includes("ยอดยกมา"))));
+
   const totalIncome = transactions.reduce((sum, tx) => {
-    if (String(tx.id) === "monthly-opening" || tx.id === 1) return sum;
+    if (isLedgerOpeningTx(tx)) return sum;
     return sum + tx.income;
   }, 0);
 
   const totalExpense = transactions.reduce((sum, tx) => {
-    if (String(tx.id) === "monthly-opening" || tx.id === 1) return sum;
+    if (isLedgerOpeningTx(tx)) return sum;
     return sum + tx.expense;
   }, 0);
 
@@ -348,9 +357,9 @@ export const PDFDocument1 = ({
   const perSchoolNames = Array.from(new Set(members.map((m) => m.school).filter(Boolean))) as string[];
   const weightedLedgerRows = visualRows.reduce((sum, r) => {
     const descLen = (r.displayDescription || "").length;
-    return sum + (descLen > 45 ? 1.65 : 1);
+    return sum + (descLen > 42 ? 1.65 : 1);
   }, 0);
-  const ledgerEmptyRowsCount = Math.max(0, Math.floor(23 - weightedLedgerRows));
+  const ledgerEmptyRowsCount = Math.max(0, Math.floor(22 - weightedLedgerRows));
 
   return (
     <Document>
@@ -427,13 +436,17 @@ export const PDFDocument1 = ({
           <View style={styles.header}>
             <Text style={styles.title}>{title || "บัญชีแสดงรายรับ-รายจ่ายเงิน"}</Text>
             <Text style={styles.title}>สวัสดิการออมทรัพย์กลุ่มโรงเรียนปราสาท</Text>
-            <Text style={styles.title}>ประจำเดือน {currentMonthName} (รับเงินจาก {prevMonthName}) ปีงบประมาณ {settings.fiscalYear}</Text>
+            <Text style={styles.title}>
+              {selectedMonth === "ทั้งหมด"
+                ? `ประจำปีงบประมาณ ${settings.fiscalYear}`
+                : `ประจำเดือน ${currentMonthName} (รับเงินจาก ${prevMonthName}) ปีงบประมาณ ${settings.fiscalYear}`}
+            </Text>
           </View>
 
           <View style={[styles.table, { marginBottom: 10 }]}>
             <View style={styles.tableRow}>
-              <View style={[styles.tableColHeader, { width: "12%" }]}><Text style={styles.cellTextBoldCenter}>วันที่</Text></View>
-              <View style={[styles.tableColHeader, { width: "48%" }]}><Text style={styles.cellTextBoldCenter}>รายการ</Text></View>
+              <View style={[styles.tableColHeader, { width: "15%" }]}><Text style={styles.cellTextBoldCenter}>วันที่</Text></View>
+              <View style={[styles.tableColHeader, { width: "45%" }]}><Text style={styles.cellTextBoldCenter}>รายการ</Text></View>
               <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>รายรับ</Text></View>
               <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>รายจ่าย</Text></View>
               <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>คงเหลือ</Text></View>
@@ -453,8 +466,8 @@ export const PDFDocument1 = ({
                 const tx = row.tx;
                 return (
                   <View style={styles.tableRow} key={`${prefix}-${idx}`}>
-                    <View style={[styles.tableCol, { width: "12%" }]}><Text style={styles.cellTextCenter}>{formatThaiDate(row.displayDate) || " "}</Text></View>
-                    <View style={[styles.tableCol, { width: "48%" }]}><Text style={styles.cellText}>{row.displayDescription || "-"}</Text></View>
+                    <View style={[styles.tableCol, { width: "15%" }]}><Text style={styles.cellTextCenter}>{row.displayDate === "-" ? "-" : (formatThaiDate(row.displayDate) || " ")}</Text></View>
+                    <View style={[styles.tableCol, { width: "45%" }]}><Text style={styles.cellText}>{row.displayDescription || "-"}</Text></View>
                     <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.income > 0 ? formatNum(tx.income) : "-"}</Text></View>
                     <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.expense > 0 ? formatNum(tx.expense) : "-"}</Text></View>
                     <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>{formatNum(tx.balance)}</Text></View>
@@ -466,8 +479,8 @@ export const PDFDocument1 = ({
                   {mainRows.map((row, idx) => renderPdfRow(row, idx, "main"))}
                   {Array.from({ length: ledgerEmptyRowsCount }).map((_, idx) => (
                     <View style={styles.tableRow} key={`ledger-empty-${idx}`}>
-                      <View style={[styles.tableCol, { width: "12%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
-                      <View style={[styles.tableCol, { width: "48%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
+                      <View style={[styles.tableCol, { width: "15%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
+                      <View style={[styles.tableCol, { width: "45%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
                       <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>-</Text></View>
                       <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>-</Text></View>
                       <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>-</Text></View>
@@ -479,15 +492,15 @@ export const PDFDocument1 = ({
             })()}
 
             <View style={styles.tableRow}>
-              <View style={[styles.tableCol, { width: "60%" }]}><Text style={styles.cellTextBold}>รวมทั้งสิ้น</Text></View>
-              <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{formatNum((transactions.find(t => t.id === 1 || String(t.id) === "monthly-opening")?.income || 0) + totalIncome)}</Text></View>
-              <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{formatNum(totalExpense)}</Text></View>
-              <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>{formatNum(finalBalance)}</Text></View>
+              <View style={[styles.tableCol, { width: "60%" }]}><Text style={styles.cellTextBoldCenter}>รวมทั้งสิ้น</Text></View>
+              <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum((transactions.find(t => isLedgerOpeningTx(t))?.income || 0) + totalIncome)}</Text></View>
+              <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(totalExpense)}</Text></View>
+              <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(finalBalance)}</Text></View>
             </View>
 
             <View style={styles.tableRow}>
-              <View style={[styles.tableCol, { width: "30%" }]}><Text style={styles.cellTextBold}>ยอดยกไป (ตัวอักษร)</Text></View>
-              <View style={[styles.tableCol, { width: "70%" }]}><Text style={styles.cellTextCenter}>{bahtText}</Text></View>
+              <View style={[styles.tableCol, { width: "30%" }]}><Text style={styles.cellTextBoldCenter}>ยอดยกไป (ตัวอักษร)</Text></View>
+              <View style={[styles.tableCol, { width: "70%" }]}><Text style={styles.cellTextBoldCenter}>{bahtText}</Text></View>
             </View>
           </View>
 
@@ -615,46 +628,69 @@ export const PDFDocument1 = ({
         <PDFDocument4Page members={shareMembers} settings={settings} schoolName={shareSchool} selectedMonth={selectedMonth} minRows={uniformSchoolRows} />
       )}
 
-      {showBankPage && (
-        <Page size="A4" style={styles.page}>
-          <View style={styles.header}>
-            <Text style={styles.title}>บัญชีแสดงรายละเอียดบัญชีธนาคาร</Text>
-            <Text style={styles.title}>สวัสดิการออมทรัพย์กลุ่มโรงเรียนปราสาท</Text>
-            <Text style={styles.subtitle}>ธนาคาร ธ.ก.ส. เลขที่บัญชี 020-1898-49905 (กลุ่มสวัสดิการครูปราสาท)</Text>
-            <Text style={styles.subtitle}>ประจำเดือน {currentMonthName} ปีงบประมาณ {settings.fiscalYear}</Text>
-          </View>
+      {showBankPage && (() => {
+        let prevBankDate = "";
+        const bankVisualRows = processedBankTxs.map((tx) => {
+          const rawDate = tx.date || "";
+          const showDate = rawDate && areDatesSame(rawDate, prevBankDate) ? "" : rawDate;
+          if (rawDate) prevBankDate = rawDate;
+          return { tx, displayDate: showDate };
+        });
+        const weightedBankRows = bankVisualRows.reduce(
+          (sum, r) => sum + ((r.tx.description || "").length > 42 ? 1.65 : 1),
+          0
+        );
+        const bankEmptyCount = Math.max(0, Math.floor(22 - weightedBankRows));
 
-          <View style={styles.table}>
-            <View style={styles.tableRow}>
-              <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>วันที่</Text></View>
-              <View style={[styles.tableColHeader, { width: "46%" }]}><Text style={styles.cellTextBoldCenter}>รายการ</Text></View>
-              <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>รายรับ</Text></View>
-              <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>รายจ่าย</Text></View>
-              <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>คงเหลือ</Text></View>
+        return (
+          <Page size="A4" style={styles.page}>
+            <View style={styles.header}>
+              <Text style={styles.title}>บัญชีแสดงรายละเอียดบัญชีธนาคาร</Text>
+              <Text style={styles.title}>สวัสดิการออมทรัพย์กลุ่มโรงเรียนปราสาท</Text>
+              <Text style={styles.subtitle}>บัญชีธนาคาร ธ.ก.ส. เลขที่ 020-1898-49905 ปีงบประมาณ {settings.fiscalYear}</Text>
             </View>
 
-            {processedBankTxs.map((tx, idx) => (
-              <View style={styles.tableRow} key={idx}>
-                <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextCenter}>{formatThaiDate(tx.date) || " "}</Text></View>
-                <View style={[styles.tableCol, { width: "46%" }]}><Text style={styles.cellText}>{tx.description || " "}</Text></View>
-                <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.income > 0 ? formatNum(tx.income) : "-"}</Text></View>
-                <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.expense > 0 ? formatNum(tx.expense) : " "}</Text></View>
-                <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>{formatNum(tx.balance)}</Text></View>
+            <View style={[styles.table, { marginBottom: 10 }]}>
+              <View style={styles.tableRow}>
+                <View style={[styles.tableColHeader, { width: "15%" }]}><Text style={styles.cellTextBoldCenter}>วันที่</Text></View>
+                <View style={[styles.tableColHeader, { width: "45%" }]}><Text style={styles.cellTextBoldCenter}>รายการ</Text></View>
+                <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>ฝาก (รายรับ)</Text></View>
+                <View style={[styles.tableColHeader, { width: "13%" }]}><Text style={styles.cellTextBoldCenter}>ถอน (รายจ่าย)</Text></View>
+                <View style={[styles.tableColHeader, { width: "14%" }]}><Text style={styles.cellTextBoldCenter}>คงเหลือ</Text></View>
               </View>
-            ))}
 
-            <View style={styles.tableRow}>
-              <View style={[styles.tableCol, { width: "60%" }]}><Text style={styles.cellTextBoldCenter}>รวมทั้งสิ้น</Text></View>
-              <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(bankTotalIncome)}</Text></View>
-              <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(bankTotalExpense)}</Text></View>
-              <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(bankFinalBalance)}</Text></View>
-            </View>
+              {bankVisualRows.map(({ tx, displayDate }, idx) => (
+                <View style={styles.tableRow} key={idx}>
+                  <View style={[styles.tableCol, { width: "15%" }]}><Text style={styles.cellTextCenter}>{displayDate === "-" ? "-" : (formatThaiDate(displayDate) || " ")}</Text></View>
+                  <View style={[styles.tableCol, { width: "45%" }]}><Text style={styles.cellText}>{tx.description || "-"}</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.income > 0 ? formatNum(tx.income) : "-"}</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>{tx.expense > 0 ? formatNum(tx.expense) : "-"}</Text></View>
+                  <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>{formatNum(tx.balance)}</Text></View>
+                </View>
+              ))}
 
-            <View style={styles.tableRow}>
-              <View style={[styles.tableCol, { width: "30%" }]}><Text style={styles.cellTextBoldCenter}>ยอดยกไป (ตัวอักษร)</Text></View>
-              <View style={[styles.tableCol, { width: "70%" }]}><Text style={styles.cellTextBoldCenter}>{thaiBahtText(bankFinalBalance)}</Text></View>
+              {Array.from({ length: bankEmptyCount }).map((_, idx) => (
+                <View style={styles.tableRow} key={`bank-empty-${idx}`}>
+                  <View style={[styles.tableCol, { width: "15%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
+                  <View style={[styles.tableCol, { width: "45%" }]}><Text style={styles.cellTextCenter}>-</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>-</Text></View>
+                  <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextRight}>-</Text></View>
+                  <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextRight}>-</Text></View>
+                </View>
+              ))}
+
+              <View style={styles.tableRow}>
+                <View style={[styles.tableCol, { width: "60%" }]}><Text style={styles.cellTextBoldCenter}>รวมทั้งสิ้น</Text></View>
+                <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(bankTotalIncome)}</Text></View>
+                <View style={[styles.tableCol, { width: "13%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(bankTotalExpense)}</Text></View>
+                <View style={[styles.tableCol, { width: "14%" }]}><Text style={styles.cellTextBoldRight}>{formatNum(bankFinalBalance)}</Text></View>
+              </View>
+
+              <View style={styles.tableRow}>
+                <View style={[styles.tableCol, { width: "30%" }]}><Text style={styles.cellTextBoldCenter}>ยอดคงเหลือ (ตัวอักษร)</Text></View>
+                <View style={[styles.tableCol, { width: "70%" }]}><Text style={styles.cellTextBoldCenter}>{thaiBahtText(bankFinalBalance)}</Text></View>
+              </View>
             </View>
-          </View>
 
           <View style={{ flexDirection: "row", justifyContent: "center", marginTop: 20 }}>
             <Text>ลงชื่อ........................................................ประธาน</Text>
@@ -663,12 +699,13 @@ export const PDFDocument1 = ({
             <Text>ลงชื่อ...................................................เหรัญญิก</Text>
             <Text>ลงชื่อ........................................เลขานุการ</Text>
           </View>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 20, paddingHorizontal: 40 }}>
-            <Text>ลงชื่อ...................................................ผู้ตรวจ</Text>
-            <Text>ลงชื่อ...............................................ผู้ตรวจ</Text>
-          </View>
-        </Page>
-      )}
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 20, paddingHorizontal: 40 }}>
+              <Text>ลงชื่อ...................................................ผู้ตรวจ</Text>
+              <Text>ลงชื่อ...............................................ผู้ตรวจ</Text>
+            </View>
+          </Page>
+        );
+      })()}
 
       {showOperatingPage &&
         paginateOperatingTransactions(processedOpTxs, 20).map((pg) => (

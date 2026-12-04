@@ -336,7 +336,7 @@ export default function IncomeExpense({
   const [showExtendedFab, setShowExtendedFab] = useState(false);
   const [showMainFabMenu, setShowMainFabMenu] = useState(false);
   const [fabTimer, setFabTimer] = useState<NodeJS.Timeout | null>(null);
-  const [isGroupExpanded, setIsGroupExpanded] = useState(false);
+  const [isGroupExpanded, setIsGroupExpanded] = useState(true);
   const [internalActiveTab, setInternalActiveTab] = useState<"ledger" | "billing" | "monthly_shares" | "bank_account">("ledger");
   const activeTab = activeDocTab ?? internalActiveTab;
   void (setActiveDocTab ?? setInternalActiveTab);
@@ -1795,104 +1795,144 @@ export default function IncomeExpense({
     setIsAddModalOpen(false);
   };
 
+  const printStateRef = useRef({
+    activeTab,
+    filteredProcessedExpenses,
+    bankTransactions,
+    settings,
+    activeMembers,
+    billingMembers,
+    shareMembers,
+    billingSchool,
+    shareSchool,
+    isGroupExpanded,
+    selectedMonth,
+    op2567p1,
+    monthlyComputation,
+    buildMeetingPackPdf,
+    buildUpdatedPackPdf,
+  });
+  printStateRef.current = {
+    activeTab,
+    filteredProcessedExpenses,
+    bankTransactions,
+    settings,
+    activeMembers,
+    billingMembers,
+    shareMembers,
+    billingSchool,
+    shareSchool,
+    isGroupExpanded,
+    selectedMonth,
+    op2567p1,
+    monthlyComputation,
+    buildMeetingPackPdf,
+    buildUpdatedPackPdf,
+  };
+
   useEffect(() => {
     if (!registerHeaderPrint) return;
     registerHeaderPrint({
       getSingleDocument: () => {
+        const s = printStateRef.current;
         const singleMode =
-          activeTab === "billing"
+          s.activeTab === "billing"
             ? "billing_only"
-            : activeTab === "monthly_shares"
+            : s.activeTab === "monthly_shares"
             ? "shares_only"
-            : activeTab === "bank_account"
+            : s.activeTab === "bank_account"
             ? "bank_only"
             : "ledger_only";
         return (
           <PDFDocument1
             mode={singleMode}
-            transactions={filteredProcessedExpenses}
-            bankTransactions={bankTransactions}
-            settings={settings}
-            members={activeMembers}
-            billingMembers={billingMembers}
-            shareMembers={shareMembers}
-            billingSchool={billingSchool}
-            shareSchool={shareSchool}
-            isGroupExpanded={isGroupExpanded}
-            selectedMonth={selectedMonth}
-            title={activeTab === "bank_account" ? "บัญชีธนาคาร" : undefined}
+            transactions={s.filteredProcessedExpenses}
+            bankTransactions={s.bankTransactions}
+            settings={s.settings}
+            members={s.activeMembers}
+            billingMembers={s.billingMembers}
+            shareMembers={s.shareMembers}
+            billingSchool={s.billingSchool}
+            shareSchool={s.shareSchool}
+            isGroupExpanded={s.isGroupExpanded}
+            selectedMonth={s.selectedMonth}
+            title={s.activeTab === "bank_account" ? "บัญชีธนาคาร" : undefined}
             operatingCapital={
-              op2567p1
-                ? op2567p1.reduce((sum, tx, idx) => (idx === 0 ? tx.income : sum + tx.income - tx.expense), 0)
+              s.op2567p1
+                ? s.op2567p1.reduce((sum, tx, idx) => (idx === 0 ? tx.income : sum + tx.income - tx.expense), 0)
                 : 0
             }
           />
         );
       },
-      getMeetingPackDocument: () =>
-        buildMeetingPackPdf
-          ? buildMeetingPackPdf(selectedMonth)
+      getMeetingPackDocument: () => {
+        const s = printStateRef.current;
+        return s.buildMeetingPackPdf
+          ? s.buildMeetingPackPdf(s.selectedMonth)
           : (
             <PDFDocument1
               mode="meeting_pack"
-              transactions={filteredProcessedExpenses}
-              bankTransactions={bankTransactions}
-              operatingTransactions={op2567p1}
-              settings={settings}
-              members={monthlyComputation.baselineMembers}
+              transactions={s.filteredProcessedExpenses}
+              bankTransactions={s.bankTransactions}
+              operatingTransactions={s.op2567p1}
+              settings={s.settings}
+              members={s.monthlyComputation.baselineMembers}
               billingMembers={
-                billingSchool === "กลุ่มโรงเรียนปราสาท"
-                  ? aggregateMembersBySchool(monthlyComputation.baselineMembers)
-                  : monthlyComputation.baselineMembers.filter((m) => m.school === billingSchool)
+                s.billingSchool === "กลุ่มโรงเรียนปราสาท"
+                  ? aggregateMembersBySchool(s.monthlyComputation.baselineMembers)
+                  : s.monthlyComputation.baselineMembers.filter((m) => m.school === s.billingSchool)
               }
               shareMembers={
-                shareSchool === "กลุ่มโรงเรียนปราสาท"
-                  ? aggregateMembersBySchool(monthlyComputation.baselineMembers)
-                  : monthlyComputation.baselineMembers.filter((m) => m.school === shareSchool)
+                s.shareSchool === "กลุ่มโรงเรียนปราสาท"
+                  ? aggregateMembersBySchool(s.monthlyComputation.baselineMembers)
+                  : s.monthlyComputation.baselineMembers.filter((m) => m.school === s.shareSchool)
               }
-              billingSchool={billingSchool}
-              shareSchool={shareSchool}
-              isGroupExpanded={isGroupExpanded}
-              selectedMonth={selectedMonth}
+              billingSchool={s.billingSchool}
+              shareSchool={s.shareSchool}
+              isGroupExpanded={s.isGroupExpanded}
+              selectedMonth={s.selectedMonth}
               operatingCapital={
-                op2567p1
-                  ? op2567p1.reduce((sum, tx, idx) => (idx === 0 ? tx.income : sum + tx.income - tx.expense), 0)
+                s.op2567p1
+                  ? s.op2567p1.reduce((sum, tx, idx) => (idx === 0 ? tx.income : sum + tx.income - tx.expense), 0)
                   : 0
               }
             />
-          ),
-      getUpdatedPackDocument: () =>
-        buildUpdatedPackPdf
-          ? buildUpdatedPackPdf(selectedMonth)
+          );
+      },
+      getUpdatedPackDocument: () => {
+        const s = printStateRef.current;
+        return s.buildUpdatedPackPdf
+          ? s.buildUpdatedPackPdf(s.selectedMonth)
           : (
             <PDFDocument1
               mode="updated_pack"
-              transactions={filteredProcessedExpenses}
-              bankTransactions={bankTransactions}
-              operatingTransactions={op2567p1}
-              settings={settings}
-              members={monthlyComputation.updatedMembers}
+              transactions={s.filteredProcessedExpenses}
+              bankTransactions={s.bankTransactions}
+              operatingTransactions={s.op2567p1}
+              settings={s.settings}
+              members={s.monthlyComputation.updatedMembers}
               billingMembers={
-                billingSchool === "กลุ่มโรงเรียนปราสาท"
-                  ? aggregateMembersBySchool(monthlyComputation.updatedMembers)
-                  : monthlyComputation.updatedMembers.filter((m) => m.school === billingSchool)
+                s.billingSchool === "กลุ่มโรงเรียนปราสาท"
+                  ? aggregateMembersBySchool(s.monthlyComputation.updatedMembers)
+                  : s.monthlyComputation.updatedMembers.filter((m) => m.school === s.billingSchool)
               }
               shareMembers={
-                shareSchool === "กลุ่มโรงเรียนปราสาท"
-                  ? aggregateMembersBySchool(monthlyComputation.updatedMembers)
-                  : monthlyComputation.updatedMembers.filter((m) => m.school === shareSchool)
+                s.shareSchool === "กลุ่มโรงเรียนปราสาท"
+                  ? aggregateMembersBySchool(s.monthlyComputation.updatedMembers)
+                  : s.monthlyComputation.updatedMembers.filter((m) => m.school === s.shareSchool)
               }
-              billingSchool={billingSchool}
-              shareSchool={shareSchool}
-              isGroupExpanded={isGroupExpanded}
-              selectedMonth={selectedMonth}
+              billingSchool={s.billingSchool}
+              shareSchool={s.shareSchool}
+              isGroupExpanded={s.isGroupExpanded}
+              selectedMonth={s.selectedMonth}
               operatingCapital={
-                op2567p1
-                  ? op2567p1.reduce((sum, tx, idx) => (idx === 0 ? tx.income : sum + tx.income - tx.expense), 0)
-                  : 0
+                s.op2567p1
+                  ? s.op2567p1.reduce((sum, tx, idx) => (idx === 0 ? tx.income : sum + tx.income - tx.expense), 0)
+                : 0
               }
             />
-          ),
+          );
+      },
       selectedMonthLabel: selectedMonth,
       singleTitle:
         activeTab === "billing"
@@ -1904,8 +1944,12 @@ export default function IncomeExpense({
           : `บัญชีรายรับ-รายจ่าย ประจำเดือน ${selectedMonth}`,
       singleFileName: `${activeTab}-${selectedMonth}-${settings.fiscalYear}`,
     });
+  }, [registerHeaderPrint, activeTab, selectedMonth, settings.fiscalYear]);
+
+  useEffect(() => {
+    if (!registerHeaderPrint) return;
     return () => registerHeaderPrint(null);
-  });
+  }, [registerHeaderPrint]);
 
   useEffect(() => {
     if (!registerHeaderSearch) return;
@@ -2294,13 +2338,11 @@ export default function IncomeExpense({
                               <tr
                                 key={row.id}
                                 data-jump-key={`ledger-${row.id}`}
-                                onMouseEnter={handleGroupMouseEnter}
-                                onMouseLeave={handleGroupMouseLeave}
                                 onClick={() => setIsGroupExpanded(!isGroupExpanded)}
                                 className={`hover:bg-emerald-50/50 cursor-pointer transition-colors ${
                                   highlightedJumpKey === `ledger-${row.id}` ? "bg-emerald-100/90 ring-2 ring-[#009b77]" : ""
                                 }`}
-                                title="ชี้หรือคลิกเพื่อขยายรายละเอียดรายโรงเรียน"
+                                title="คลิกเพื่อขยายรายละเอียดรายโรงเรียน"
                               >
                                 <td className="border border-black py-1.5 px-2 text-center whitespace-nowrap">
                                   {tx.date ? formatThaiDate(tx.date) : ""}
@@ -2358,16 +2400,16 @@ export default function IncomeExpense({
                                   : settings.fiscalYear;
                               const uniqueSchoolsList = Array.from(
                                 new Set([
+                                  ...(members.map((m) => m.school).filter(Boolean) as string[]),
                                   "ศูนย์วิชาการกลุ่ม",
                                   "โรงเรียนนิคมสร้างตนเอง 2",
                                   "โรงเรียนบ้านปราสาททอง",
                                   "โรงเรียนบ้านละหอกตะแบง",
-                                  "โรงเรียนนิคมพัฒนาสายตรี 2",
+                                  "โรงเรียนบ้านนิคมพัฒนาสายตรี 2",
                                   "โรงเรียนนิคมสร้างตนเอง 1",
                                   "โรงเรียนบ้านโคกระเหย",
                                   "โรงเรียนบ้านสายโท 1",
                                   "สมาชิกสมทบ",
-                                  ...(members.map((m) => m.school).filter(Boolean) as string[]),
                                 ])
                               );
                               const matchedSchool =
@@ -2379,13 +2421,16 @@ export default function IncomeExpense({
                                 ) || "";
                               if (!matchedSchool) return;
 
+                              const matchedShort = getSchoolShortName(matchedSchool);
                               const billingSnap = computeMonthlyMembers(
                                 members,
                                 ledgerExpenses,
                                 { ...settings, fiscalYear: targetBillingFy, monthName: targetBillingMonth },
                                 targetBillingMonth
                               );
-                              const schoolMembersInMonth = billingSnap.updatedMembers.filter((m) => m.school === matchedSchool);
+                              const schoolMembersInMonth = billingSnap.updatedMembers.filter(
+                                (m) => getSchoolShortName(m.school) === matchedShort
+                              );
                               const initDraft: Record<string, { paid: boolean; lifeLoan: boolean }> = {};
                               schoolMembersInMonth.forEach((m) => {
                                 const key = `${targetBillingFy}__${targetBillingMonth}__${m.memberId}`;
@@ -2416,8 +2461,6 @@ export default function IncomeExpense({
                             <tr
                               key={row.id}
                               data-jump-key={`ledger-${row.id}`}
-                              onMouseEnter={row.isChildOfGroup ? handleGroupMouseEnter : undefined}
-                              onMouseLeave={row.isChildOfGroup ? handleGroupMouseLeave : undefined}
                               onClick={row.isChildOfGroup ? openSchoolCheckoff : undefined}
                               onDoubleClick={isEditableRow ? handleRowDoubleClick : undefined}
                               onContextMenu={
@@ -4114,8 +4157,9 @@ export default function IncomeExpense({
                     tx.description.includes("สมาชิกใหม่")))
             );
           });
+          const matchedModalShort = getSchoolShortName(schoolCheckoffModal.schoolName);
           const schoolMembersList = billingSnap.updatedMembers.filter((m) => {
-            if (m.school !== schoolCheckoffModal.schoolName) return false;
+            if (getSchoolShortName(m.school) !== matchedModalShort) return false;
             const memberDirectCash = directPaymentTxs
               .filter((tx) => doesTxMatchMember(tx, m))
               .reduce((sum, tx) => {

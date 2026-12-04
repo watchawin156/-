@@ -240,6 +240,12 @@ function findEarliestFiscalYear(
   let earliest = targetFy;
 
   for (const m of members) {
+    if (m.initialFiscalYear) {
+      const initFy = parseInt(m.initialFiscalYear, 10);
+      if (!isNaN(initFy) && initFy >= 2500 && initFy < earliest) {
+        earliest = initFy;
+      }
+    }
     const info = getDateFiscalYearAndMonthIdx(m.registerDate);
     if (info && info.fiscalYear >= 2500 && info.fiscalYear < earliest) {
       earliest = info.fiscalYear;
@@ -459,15 +465,26 @@ export function computeMonthlyMembers(
     const regFiscalYear = regInfo ? regInfo.fiscalYear : null;
     const regFiscalIdx = regInfo ? regInfo.fiscalMonthIdx : -1;
 
+    const parsedInitFy = m.initialFiscalYear ? parseInt(m.initialFiscalYear, 10) : NaN;
+    const hasInitialFy = !isNaN(parsedInitFy) && parsedInitFy >= 2500 && parsedInitFy <= 2650;
+    const effectiveAnchorFy = hasInitialFy ? parsedInitFy : regFiscalYear;
+    const isPriorSeptemberCarryover =
+      hasInitialFy &&
+      isTargetFyValid &&
+      targetFy === parsedInitFy - 1 &&
+      (regFiscalYear === null || regFiscalYear < parsedInitFy);
+
     const memberStartFy =
-      isTargetFyValid && regFiscalYear !== null && regFiscalYear >= 2500 && regFiscalYear < targetFy
-        ? Math.max(regFiscalYear, targetFy - 20)
+      isTargetFyValid && effectiveAnchorFy !== null && effectiveAnchorFy >= 2500 && effectiveAnchorFy < targetFy
+        ? Math.max(effectiveAnchorFy, targetFy - 20)
         : targetFy;
 
     let runningStockCarry =
       m.stockPreviousYear !== undefined ? m.stockPreviousYear : m.stockPrevious || 0;
-    if (regFiscalYear === memberStartFy && regFiscalIdx > 0) {
+    if (!hasInitialFy && regFiscalYear === memberStartFy && regFiscalIdx > 0) {
       runningStockCarry = 0;
+    } else if (isPriorSeptemberCarryover) {
+      runningStockCarry = Math.max(0, runningStockCarry - (m.stockMonthly || 0));
     }
 
     let stockPreviousYear = runningStockCarry;
@@ -523,9 +540,15 @@ export function computeMonthlyMembers(
         const shortName = FISCAL_MONTHS[idx];
 
         const isJoinedByIdx =
-          regFiscalYear === null
-            ? true
-            : fy > regFiscalYear || (fy === regFiscalYear && idx >= regFiscalIdx);
+          isPriorSeptemberCarryover && fy === parsedInitFy - 1
+            ? idx === 11
+            : hasInitialFy
+              ? fy >= parsedInitFy ||
+                (regFiscalYear !== null &&
+                  (fy > regFiscalYear || (fy === regFiscalYear && idx >= regFiscalIdx)))
+              : regFiscalYear === null
+                ? true
+                : fy > regFiscalYear || (fy === regFiscalYear && idx >= regFiscalIdx);
 
         const baseMoStock = !isJoinedByIdx
           ? 0
@@ -611,19 +634,53 @@ export function computeMonthlyMembers(
         if (!isTargetYear || idx <= curIdx) {
           if (!initialLoanSeeded && isJoinedByIdx) {
             initialLoanSeeded = true;
-            if (m.loanBalanceOct > 0 && runningNormalBalance === 0 && runningEmergencyBalance === 0) {
-              if (m.loanNormalPay > 0) {
+            const calcInitialNormalRate = (amt: number) =>
+              amt <= 10000
+                ? 1000
+                : amt <= 20000
+                  ? 1500
+                  : amt <= 30000
+                    ? 2000
+                    : amt <= 40000
+                      ? 2200
+                      : amt <= 50000
+                        ? 2400
+                        : amt <= 60000
+                          ? 2600
+                          : amt <= 70000
+                            ? 2900
+                            : amt <= 110000
+                              ? 3000
+                              : 3500;
+            const calcInitialEmergencyRate = (amt: number) =>
+              amt <= 5000 ? 1250 : amt <= 10000 ? 2500 : 5000;
+
+            if ((m.loanBalanceOct > 0 || m.loanBalanceNov > 0) && runningNormalBalance === 0 && runningEmergencyBalance === 0) {
+              if (m.loanBalanceOct > 0 && m.loanBalanceNov > 0) {
                 runningNormalBalance = m.loanBalanceOct;
-                runningNormalPayRate = m.loanNormalPay;
+                runningNormalPayRate = m.loanNormalPay > 0 ? m.loanNormalPay : calcInitialNormalRate(m.loanBalanceOct);
                 runningNormalCount = m.loanNormalCount || 1;
-              } else if (m.loanEmergencyPay > 0) {
-                runningEmergencyBalance = m.loanBalanceOct;
-                runningEmergencyPayRate = m.loanEmergencyPay;
+                runningEmergencyBalance = m.loanBalanceNov;
+                runningEmergencyPayRate = m.loanEmergencyPay > 0 ? m.loanEmergencyPay : calcInitialEmergencyRate(m.loanBalanceNov);
                 runningEmergencyCount = m.loanEmergencyCount || 1;
-              } else {
-                runningNormalBalance = m.loanBalanceOct;
-                runningNormalPayRate = 1000;
-                runningNormalCount = m.loanNormalCount || 1;
+              } else if (m.loanBalanceOct > 0) {
+                if (m.loanNormalPay > 0) {
+                  runningNormalBalance = m.loanBalanceOct;
+                  runningNormalPayRate = m.loanNormalPay;
+                  runningNormalCount = m.loanNormalCount || 1;
+                } else if (m.loanEmergencyPay > 0) {
+                  runningEmergencyBalance = m.loanBalanceOct;
+                  runningEmergencyPayRate = m.loanEmergencyPay;
+                  runningEmergencyCount = m.loanEmergencyCount || 1;
+                } else {
+                  runningNormalBalance = m.loanBalanceOct;
+                  runningNormalPayRate = calcInitialNormalRate(m.loanBalanceOct);
+                  runningNormalCount = m.loanNormalCount || 1;
+                }
+              } else if (m.loanBalanceNov > 0) {
+                runningEmergencyBalance = m.loanBalanceNov;
+                runningEmergencyPayRate = m.loanEmergencyPay > 0 ? m.loanEmergencyPay : calcInitialEmergencyRate(m.loanBalanceNov);
+                runningEmergencyCount = m.loanEmergencyCount || 1;
               }
             }
           }
@@ -915,18 +972,23 @@ function buildAutoReceiptsForFiscalRange(
   endFy: number
 ): ResolvedExpenseTx[] {
   const autoReceipts: ResolvedExpenseTx[] = [];
-  const schoolList = Array.from(
+  const rawSchools = Array.from(
     new Set([
       ...ALL_SCHOOLS.filter((s) => s !== "กลุ่มโรงเรียนปราสาท"),
       ...members.map((m) => m.school).filter((s): s is string => Boolean(s) && s !== "กลุ่มโรงเรียนปราสาท"),
     ])
   );
+  const seenSchoolShorts = new Set<string>();
+  const schoolList = rawSchools.filter((s) => {
+    const shortName = getSchoolShortName(s);
+    if (seenSchoolShorts.has(shortName)) return false;
+    seenSchoolShorts.add(shortName);
+    return true;
+  });
 
   for (let fy = startFy; fy <= endFy; fy++) {
     FULL_FISCAL_MONTHS.forEach((mName, mIdx) => {
       const isOct = mIdx === 0;
-      if (isOct && fy <= startFy) return; // Initial fiscal year Oct starts from opening balance
-
       const prevFy = isOct ? fy - 1 : fy;
       const prevMonth = isOct ? "กันยายน" : FULL_FISCAL_MONTHS[mIdx - 1];
       if (!prevMonth) return;
@@ -944,7 +1006,10 @@ function buildAutoReceiptsForFiscalRange(
       if (hasManualGroupReceipts) return;
 
       schoolList.forEach((school, sIdx) => {
-        const schoolMembers = updatedMembers.filter((m) => m.school === school);
+        const schoolShort = getSchoolShortName(school);
+        const schoolMembers = updatedMembers.filter(
+          (m) => getSchoolShortName(m.school) === schoolShort
+        );
 
         const checkoffMap = settings.schoolCheckoffs || {};
 
@@ -984,7 +1049,6 @@ function buildAutoReceiptsForFiscalRange(
           netGroupReceipt += memberNetDue;
         });
 
-        const schoolShort = getSchoolShortName(school);
         autoReceipts.push({
           id: `auto-receipt-${fy}-${mName}-${sIdx}` as unknown as number,
           date: formatThaiDate(`1 ${mName} ${getThaiYearSuffixForMonth(mName, String(fy))}`),
@@ -1207,8 +1271,8 @@ export function buildMonthlyLedgerSnapshot(
 
   const prevMonthName = targetMonthIdx > 0 ? FULL_FISCAL_MONTHS[targetMonthIdx - 1] : "กันยายน";
   const openingDesc =
-    targetMonthIdx === 0 && prevFiscalYearSummary.hasActivity
-      ? `ยอดยกมาจากเดือนกันยายน ปีงบ ${prevFy}`
+    targetMonthIdx === 0
+      ? `ยอดยกมาจากเดือนกันยายน ปีงบประมาณ ${prevFy}`
       : `ยอดยกมาจากเดือน${prevMonthName}`;
 
   const virtualOpeningRow = {
@@ -1235,14 +1299,6 @@ export function buildMonthlyLedgerSnapshot(
     curBal = curBal + tx.income - tx.expense;
     return { ...tx, balance: curBal };
   });
-
-  if (
-    processedMonth.length === 0 &&
-    monthlyOpeningBalance === 0 &&
-    !(targetMonthIdx === 0 && prevFiscalYearSummary.hasActivity)
-  ) {
-    return { rows: [], openingBalance: 0, finalBalance: 0, prevFiscalYearSummary };
-  }
 
   return {
     rows: [virtualOpeningRow, ...processedMonth],

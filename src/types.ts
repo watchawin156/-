@@ -22,6 +22,7 @@ export interface Member {
   stockPreviousYear?: number;
   stockMonths?: Record<string, number>;
   registerDate?: string;
+  initialFiscalYear?: string;
 }
 
 export type ExpenseTxCategory =
@@ -98,4 +99,26 @@ export interface AppSettings {
   meetingDates?: Record<string, string>;
   /** School monthly payment checkoff status keyed by `${fiscalYear}__${billingMonth}__${memberId}` */
   schoolCheckoffs?: Record<string, { paid: boolean; lifeLoan: boolean }>;
+}
+
+export interface InitialImportRecord {
+  school: string;
+  memberId: string;
+  name: string;
+  totalStock: number;
+  monthlyStock: number;
+  emergencyLoan: number;
+  normalLoan: number;
+  totalDebt?: number;
+  birthDate: string;
+  status?: "added" | "updated";
+}
+
+export interface InitialImportBatch {
+  id: string;
+  importedAt: string;
+  fileName: string;
+  fiscalYear?: string;
+  totalRows: number;
+  records: InitialImportRecord[];
 }

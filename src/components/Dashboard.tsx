@@ -1,4 +1,4 @@
-﻿import { useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { Member, ExpenseTransaction, OperatingTransaction, AppSettings } from "../types";
 import { formatNum } from "../utils";
 import { computeMonthlyMembers, buildMonthlyLedgerSnapshot } from "../accountingEngine";
@@ -73,63 +73,63 @@ export default function Dashboard({ members, expenses, operating2567: _operating
       {/* Stats Grid: 2x2 on mobile, 4-col on desktop */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {/* Card 1: Members */}
-        <div id="stat-card-members" className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3.5 sm:p-5 rounded-2xl">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-base font-bold text-zinc-600 dark:text-zinc-400 truncate">สมาชิกทั้งหมด</span>
-            <div className="w-8 h-8 bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 rounded-xl flex items-center justify-center shrink-0">
+        <div id="stat-card-members" className="@container bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 sm:p-5 rounded-2xl min-w-0">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[clamp(0.75rem,8cqi,1rem)] leading-snug font-bold text-zinc-600 dark:text-zinc-400 break-words">สมาชิกทั้งหมด</span>
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-blue-50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-400 rounded-xl flex items-center justify-center shrink-0">
               <Users size={16} />
             </div>
           </div>
           <div className="mt-2.5 sm:mt-4">
-            <h3 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50 tabular-nums font-mono">
-              {totalMembers} <span className="text-base font-sans font-semibold text-zinc-500">คน</span>
+            <h3 className="text-[clamp(1.0625rem,11.5cqi,1.5rem)] leading-tight font-bold text-zinc-900 dark:text-zinc-50 tabular-nums font-mono">
+              {totalMembers} <span className="text-[clamp(0.75rem,7.5cqi,1rem)] font-sans font-semibold text-zinc-500">คน</span>
             </h3>
           </div>
         </div>
 
         {/* Card 2: Total Savings */}
-        <div id="stat-card-savings" className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3.5 sm:p-5 rounded-2xl">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-base font-bold text-zinc-600 dark:text-zinc-400 truncate">ทุนเรือนหุ้นรวม</span>
-            <div className="w-8 h-8 bg-emerald-50 dark:bg-emerald-950/30 text-[#00b074] dark:text-emerald-400 rounded-xl flex items-center justify-center shrink-0">
+        <div id="stat-card-savings" className="@container bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 sm:p-5 rounded-2xl min-w-0">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[clamp(0.75rem,8cqi,1rem)] leading-snug font-bold text-zinc-600 dark:text-zinc-400 break-words">ทุนเรือนหุ้นรวม</span>
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-emerald-50 dark:bg-emerald-950/30 text-[#00b074] dark:text-emerald-400 rounded-xl flex items-center justify-center shrink-0">
               <Landmark size={16} />
             </div>
           </div>
           <div className="mt-2.5 sm:mt-4">
-            <h3 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50 tabular-nums font-mono truncate">
+            <h3 className="text-[clamp(1rem,11cqi,1.5rem)] leading-tight font-bold text-zinc-900 dark:text-zinc-50 tabular-nums font-mono">
               {formatNum(totalStock, 0, false)}
             </h3>
           </div>
         </div>
 
         {/* Card 3: Outstanding Loans */}
-        <div id="stat-card-loans" className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3.5 sm:p-5 rounded-2xl">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-base font-bold text-zinc-600 dark:text-zinc-400 truncate">เงินกู้คงเหลือ</span>
-            <div className="w-8 h-8 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 rounded-xl flex items-center justify-center shrink-0">
+        <div id="stat-card-loans" className="@container bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 sm:p-5 rounded-2xl min-w-0">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[clamp(0.75rem,8cqi,1rem)] leading-snug font-bold text-zinc-600 dark:text-zinc-400 break-words">เงินกู้คงเหลือ</span>
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 rounded-xl flex items-center justify-center shrink-0">
               <TrendingUp size={16} />
             </div>
           </div>
           <div className="mt-2.5 sm:mt-4">
-            <h3 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50 tabular-nums font-mono truncate">
+            <h3 className="text-[clamp(1rem,11cqi,1.5rem)] leading-tight font-bold text-zinc-900 dark:text-zinc-50 tabular-nums font-mono">
               {formatNum(totalLoanAfter, 0, false)}
             </h3>
-            <p className="text-base text-rose-600 dark:text-rose-400 font-semibold mt-1 tabular-nums truncate">
+            <p className="text-[clamp(0.75rem,7.2cqi,0.9375rem)] leading-snug text-rose-600 dark:text-rose-400 font-semibold mt-1 tabular-nums">
               ลดลง {formatNum(Math.max(0, totalLoanBefore - totalLoanAfter), 0, false)}
             </p>
           </div>
         </div>
 
         {/* Card 4: Cash Balance */}
-        <div id="stat-card-capital" className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3.5 sm:p-5 rounded-2xl">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-base font-bold text-zinc-600 dark:text-zinc-400 truncate">เงินสดคงเหลือ</span>
-            <div className="w-8 h-8 bg-teal-50 dark:bg-teal-950/30 text-teal-600 dark:text-teal-400 rounded-xl flex items-center justify-center shrink-0">
+        <div id="stat-card-capital" className="@container bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-3 sm:p-5 rounded-2xl min-w-0">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span className="text-[clamp(0.75rem,8cqi,1rem)] leading-snug font-bold text-zinc-600 dark:text-zinc-400 break-words">เงินสดคงเหลือ</span>
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-teal-50 dark:bg-teal-950/30 text-teal-600 dark:text-teal-400 rounded-xl flex items-center justify-center shrink-0">
               <Receipt size={16} />
             </div>
           </div>
           <div className="mt-2.5 sm:mt-4">
-            <h3 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-50 tabular-nums font-mono truncate">
+            <h3 className="text-[clamp(1rem,11cqi,1.5rem)] leading-tight font-bold text-zinc-900 dark:text-zinc-50 tabular-nums font-mono">
               {formatNum(finalGeneralCash, 0, false)}
             </h3>
           </div>
@@ -214,7 +214,7 @@ export default function Dashboard({ members, expenses, operating2567: _operating
               <div className="flex flex-col h-full">
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <p className="text-base text-zinc-600 dark:text-zinc-400 font-medium">
-                    {showAllLoans ? `ทั้งหมด (${sortedLoansMembers.length})` : "5 อันดับแรก"} · ยอดหนี้คงเหลือปัจจุบัน
+                    {showAllLoans ? `ทั้งหมด (${sortedLoansMembers.length})` : "5 อันดับแรก"} · เงินกู้คงเหลือปัจจุบัน
                   </p>
                   <button
                     type="button"
@@ -228,7 +228,7 @@ export default function Dashboard({ members, expenses, operating2567: _operating
 
                 <div className={`divide-y divide-zinc-100 dark:divide-zinc-800 flex-1 overflow-y-auto ${showAllLoans ? "max-h-[360px] pr-1" : ""}`}>
                   {displayedLoansMembers.length === 0 ? (
-                    <div className="py-8 text-center text-base text-zinc-400">ไม่มียอดหนี้เงินกู้คงเหลือ</div>
+                    <div className="py-8 text-center text-base text-zinc-400">ไม่มียอดเงินกู้คงเหลือ</div>
                   ) : (
                     displayedLoansMembers.map((m, idx) => (
                       <div key={m.id} className="flex items-center gap-2.5 py-2.5">

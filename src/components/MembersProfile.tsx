@@ -408,18 +408,37 @@ export default function MembersProfile({
     );
   };
 
+  const printFnsRef = useRef({
+    buildMembersPdf,
+    buildMeetingPackPdf,
+    buildUpdatedPackPdf,
+  });
+  printFnsRef.current = {
+    buildMembersPdf,
+    buildMeetingPackPdf,
+    buildUpdatedPackPdf,
+  };
+
   useEffect(() => {
     if (!registerHeaderPrint) return;
     registerHeaderPrint({
-      getSingleDocument: buildMembersPdf,
-      getMeetingPackDocument: buildMeetingPackPdf ? () => buildMeetingPackPdf() : undefined,
-      getUpdatedPackDocument: buildUpdatedPackPdf ? () => buildUpdatedPackPdf() : undefined,
+      getSingleDocument: () => printFnsRef.current.buildMembersPdf(),
+      getMeetingPackDocument: printFnsRef.current.buildMeetingPackPdf
+        ? () => printFnsRef.current.buildMeetingPackPdf!()
+        : undefined,
+      getUpdatedPackDocument: printFnsRef.current.buildUpdatedPackPdf
+        ? () => printFnsRef.current.buildUpdatedPackPdf!()
+        : undefined,
       selectedMonthLabel: settings.monthName,
       singleTitle: activeTab === "active" ? "ทะเบียนข้อมูลสมาชิกและเกษียณ" : "ทะเบียนประวัติสมาชิกลาออก",
       singleFileName: `members-${activeTab}-${settings.fiscalYear}`,
     });
+  }, [registerHeaderPrint, activeTab, settings.monthName, settings.fiscalYear]);
+
+  useEffect(() => {
+    if (!registerHeaderPrint) return;
     return () => registerHeaderPrint(null);
-  });
+  }, [registerHeaderPrint]);
 
   useEffect(() => {
     if (!registerHeaderSearch) return;
@@ -1397,7 +1416,7 @@ export default function MembersProfile({
                   <div>
                     <div className="text-base font-bold text-rose-600 dark:text-rose-400">ยอดหนี้กู้คงค้างสุทธิ</div>
                     <div className="font-mono tabular-nums font-extrabold text-rose-600 dark:text-rose-400">
-                      {Math.round(selectedMemberForView.loanBalanceNov || 0).toLocaleString("th-TH")} บ.
+                      {Math.round((selectedMemberForView.loanBalanceOct || 0) + (selectedMemberForView.loanBalanceNov || 0)).toLocaleString("th-TH")} บ.
                     </div>
                   </div>
                 </div>

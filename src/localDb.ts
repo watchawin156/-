@@ -69,16 +69,7 @@ export async function dbSet<T>(key: string, value: T): Promise<void> {
   }
 }
 
-export async function dbClearAll(): Promise<void> {
-  try {
-    void fetch("/api/db", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ __clear: true }),
-    }).catch(() => {});
-  } catch {
-    // ignore network error
-  }
+export async function dbClearLocalOnly(): Promise<void> {
   try {
     const db = await openLocalDb();
     await new Promise<void>((resolve, reject) => {
@@ -91,4 +82,17 @@ export async function dbClearAll(): Promise<void> {
   } catch {
     // Ignore IndexedDB clear errors
   }
+}
+
+export async function dbClearAll(): Promise<void> {
+  try {
+    void fetch("/api/db", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ __clear: true }),
+    }).catch(() => {});
+  } catch {
+    // ignore network error
+  }
+  await dbClearLocalOnly();
 }

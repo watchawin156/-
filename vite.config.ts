@@ -55,6 +55,7 @@ function localJsonDbPlugin(): Plugin {
                 prasat_v3_op2567p2: [],
                 prasat_v3_op2565: [],
                 prasat_v3_auditlogs: [],
+                prasat_v3_initial_imports: [],
               });
             } else {
               const current = readDb();

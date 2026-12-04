@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { ExpenseTransaction, Member, AppSettings } from "../types";
-import { getMemberStockBreakdown, formatNum, parseDateParts, getFullMonthName } from "../utils";
+import { formatNum, getFullMonthName } from "../utils";
+import { computeMonthlyMembers } from "../accountingEngine";
 import {
   LineChart,
   Line,
@@ -11,7 +12,7 @@ import {
   Legend,
   ResponsiveContainer
 } from "recharts";
-import { TrendingUp, Coins, Receipt } from "lucide-react";
+import { TrendingUp } from "lucide-react";
 
 interface SummaryGraphProps {
   members: Member[];
@@ -29,63 +30,29 @@ export default function SummaryGraph({ members, expenses, settings }: SummaryGra
       "ต.ค.", "พ.ย.", "ธ.ค.", "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย."
     ];
 
-    // Initial values
-    const initialStock = members.reduce((sum, m) => sum + (m.stockPreviousYear !== undefined ? m.stockPreviousYear : m.stockPrevious), 0);
-    const initialDebt = members.reduce((sum, m) => sum + m.loanBalanceOct, 0);
-
-    let currentStock = initialStock;
-    let cumulativeLoansIssued = 0;
-    let currentDebt = initialDebt;
-
     const activeMonthFull = getFullMonthName(settings.monthName || "กันยายน");
     const activeMonthIdx = Math.max(0, longMonthNames.indexOf(activeMonthFull));
 
     return longMonthNames.slice(0, activeMonthIdx + 1).map((longName, idx) => {
       const shortName = shortMonthNames[idx];
+      const { updatedMembers } = computeMonthlyMembers(members, expenses, settings, longName);
 
-      // Monthly stock contribution for all members
-      const monthlyStock = members.reduce((sum, m) => {
-        const breakdown = getMemberStockBreakdown(m, "กันยายน");
-        return sum + (breakdown.monthsData[shortName] || breakdown.monthsData[longName] || 0);
-      }, 0);
-      currentStock += monthlyStock;
-
-      // Extract loans issued and loans repaid in this month from ledger
-      const calendarMonth = ((idx + 9) % 12) + 1;
-      const monthExpenses = expenses.filter(tx => {
-        if (!tx.date) return false;
-        const parsed = parseDateParts(tx.date);
-        if (parsed) return parsed.month === calendarMonth;
-        return tx.date.includes(longName) || tx.date.includes(shortName);
-      });
-      
-      const loansIssued = monthExpenses.reduce((sum, tx) => {
-        const desc = tx.description || "";
-        if (tx.expense > 0 && (desc.startsWith("เพื่อชีวิต") || desc.startsWith("กู้สามัญ") || desc.startsWith("กู้ฉุกเฉิน") || desc.includes("ให้เงินกู้"))) {
-          return sum + tx.expense;
-        }
-        return sum;
-      }, 0);
-
-      const loansRepaid = monthExpenses.reduce((sum, tx) => {
-        const desc = tx.description || "";
-        if (tx.income > 0 && (desc.includes("ชำระหนี้") || desc.includes("รับชำระ"))) {
-          return sum + tx.income;
-        }
-        return sum;
-      }, 0);
-
-      cumulativeLoansIssued += loansIssued;
-      currentDebt = currentDebt + loansIssued - loansRepaid;
+      const totalStock = updatedMembers.reduce(
+        (sum, m) => sum + (m.calculatedStockPrevious || m.stockPrevious) + m.stockMonthly,
+        0
+      );
+      const totalLoanBalance = updatedMembers.reduce(
+        (sum, m) => sum + m.loanBalanceOct + m.loanBalanceNov,
+        0
+      );
 
       return {
         name: shortName,
-        "หุ้นทั้งหมด": currentStock,
-        "เงินกู้ทั้งหมด": cumulativeLoansIssued,
-        "หนี้ทั้งหมด": currentDebt
+        "หุ้นทั้งหมด": totalStock,
+        "เงินกู้คงเหลือ": totalLoanBalance,
       };
     });
-  }, [members, expenses, settings.monthName]);
+  }, [members, expenses, settings]);
 
   const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
@@ -123,9 +90,9 @@ export default function SummaryGraph({ members, expenses, settings }: SummaryGra
             </span>
           </span>
           <span className="text-rose-600 dark:text-rose-400">
-            หนี้ปัจจุบัน{" "}
+            เงินกู้คงเหลือ{" "}
             <span className="font-extrabold font-mono tabular-nums">
-              {formatNum(chartData[chartData.length - 1]?.["หนี้ทั้งหมด"] || 0, 0, false)}
+              {formatNum(chartData[chartData.length - 1]?.["เงินกู้คงเหลือ"] || 0, 0, false)}
             </span>
           </span>
         </div>
@@ -154,35 +121,26 @@ export default function SummaryGraph({ members, expenses, settings }: SummaryGra
             />
             <Tooltip content={<CustomTooltip />} />
             <Legend
-              wrapperStyle={{ paddingTop: '12px', fontSize: '16px' }}
+              wrapperStyle={{ paddingTop: '12px', fontSize: '14px' }}
               iconType="circle"
             />
-            <Line 
-              type="monotone" 
-              dataKey="หุ้นทั้งหมด" 
-              name="หุ้นทั้งหมด" 
-              stroke="#00b074" 
-              strokeWidth={3} 
+            <Line
+              type="monotone"
+              dataKey="หุ้นทั้งหมด"
+              name="หุ้นทั้งหมด"
+              stroke="#00b074"
+              strokeWidth={3}
               dot={{ r: 4, strokeWidth: 2 }}
-              activeDot={{ r: 6 }} 
+              activeDot={{ r: 6 }}
             />
-            <Line 
-              type="monotone" 
-              dataKey="เงินกู้ทั้งหมด" 
-              name="เงินกู้ทั้งหมด (ปล่อยกู้สะสม)" 
-              stroke="#3b82f6" 
-              strokeWidth={3} 
+            <Line
+              type="monotone"
+              dataKey="เงินกู้คงเหลือ"
+              name="เงินกู้คงเหลือ"
+              stroke="#f43f5e"
+              strokeWidth={3}
               dot={{ r: 4, strokeWidth: 2 }}
-              activeDot={{ r: 6 }} 
-            />
-            <Line 
-              type="monotone" 
-              dataKey="หนี้ทั้งหมด" 
-              name="หนี้ทั้งหมด (ยอดหนี้คงเหลือ)" 
-              stroke="#f43f5e" 
-              strokeWidth={3} 
-              dot={{ r: 4, strokeWidth: 2 }}
-              activeDot={{ r: 6 }} 
+              activeDot={{ r: 6 }}
             />
           </LineChart>
         </ResponsiveContainer>

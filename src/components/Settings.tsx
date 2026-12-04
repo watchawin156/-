@@ -18,14 +18,17 @@ import {
   Edit3,
   ChevronRight,
   MonitorSmartphone,
+  FileSpreadsheet,
 } from "lucide-react";
 import { LoanRatesModal } from "./LoanRatesModal";
 import Dividends from "./Dividends";
 import History from "./History";
+import ImportInitialDataModal from "./ImportInitialDataModal";
 import { PdfSheetFrame, usePdfSheetScale } from "./PdfSheetFrame";
 import { HoldPrintButton } from "./HoldPrintButton";
 import { PDFSignatoriesDocument } from "./PDF";
 import type { HeaderPrintConfig } from "../App";
+import type { InitialImportBatch } from "../types";
 
 interface SettingsProps {
   settings: AppSettings;
@@ -37,15 +40,18 @@ interface SettingsProps {
   members: Member[];
   setMembers: (m: Member[]) => void;
   expenses: ExpenseTransaction[];
+  setExpenses?: (e: ExpenseTransaction[]) => void;
   auditLogs: AuditLog[];
   logAction: (action: string, details: string) => void;
   buildAllMonthPdf?: (monthOverride?: string) => React.ReactElement;
   buildMeetingPackPdf?: (monthOverride?: string) => React.ReactElement;
   buildUpdatedPackPdf?: (monthOverride?: string) => React.ReactElement;
   registerHeaderPrint?: (config: HeaderPrintConfig | null) => void;
+  initialImports: InitialImportBatch[];
+  setInitialImports: React.Dispatch<React.SetStateAction<InitialImportBatch[]>>;
 }
 
-type ActiveSettingsModal = null | "dividends" | "history" | "signatories" | "system";
+type ActiveSettingsModal = null | "dividends" | "history" | "signatories" | "import_csv" | "system";
 
 export default function Settings({
   settings,
@@ -57,12 +63,15 @@ export default function Settings({
   members,
   setMembers,
   expenses,
+  setExpenses,
   auditLogs,
   logAction,
   buildAllMonthPdf,
   buildMeetingPackPdf,
   buildUpdatedPackPdf,
   registerHeaderPrint,
+  initialImports,
+  setInitialImports,
 }: SettingsProps) {
   void registerHeaderPrint;
   const [activeModal, setActiveModal] = useState<ActiveSettingsModal>(null);
@@ -134,6 +143,17 @@ export default function Settings({
         setModalReadOnly(false);
         setShowLoanRatesModal(true);
       },
+    },
+    {
+      id: "import_csv" as const,
+      title: "นำเข้าข้อมูลเริ่มต้น (CSV)",
+      subtitle:
+        initialImports.length > 0
+          ? `บันทึกแล้ว ${initialImports[0].totalRows} รายการ${initialImports[0].fiscalYear ? ` (ปีงบ ${initialImports[0].fiscalYear})` : ""} · ตรวจสอบแยกแต่ละโรงเรียน`
+          : "ดาวน์โหลดเทมเพลตภาษาไทย และนำเข้าสมาชิกตั้งต้น",
+      icon: FileSpreadsheet,
+      iconBg: "bg-violet-50 dark:bg-violet-950/40 text-violet-600 dark:text-violet-400",
+      onClick: () => setActiveModal("import_csv"),
     },
     {
       id: "system" as const,
@@ -633,6 +653,21 @@ export default function Settings({
         buildMeetingPackPdf={buildMeetingPackPdf}
         buildUpdatedPackPdf={buildUpdatedPackPdf}
       />
+
+      {activeModal === "import_csv" && (
+        <ImportInitialDataModal
+          members={members}
+          setMembers={setMembers}
+          expenses={expenses}
+          setExpenses={setExpenses}
+          settings={settings}
+          setSettings={setSettings}
+          initialImports={initialImports}
+          setInitialImports={setInitialImports}
+          logAction={logAction}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
     </div>
   );
 }

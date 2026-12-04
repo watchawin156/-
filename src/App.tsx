@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { Member, ExpenseTransaction, OperatingTransaction, AppSettings, AuditLog } from "./types";
+import { Member, ExpenseTransaction, OperatingTransaction, AppSettings, AuditLog, InitialImportBatch } from "./types";
 import {
   initialMembers,
   initialIncomeExpenseTransactions,
@@ -31,7 +31,7 @@ import OperatingCapital from "./components/OperatingCapital";
 import Settings from "./components/Settings";
 import { HoldPrintButton } from "./components/HoldPrintButton";
 import { formatSmartThaiDateInput } from "./components/ManualDateInput";
-import { dbGet, dbGetAllFromServer, dbSet, dbClearAll } from "./localDb";
+import { dbGet, dbGetAllFromServer, dbSet, dbClearAll, dbClearLocalOnly } from "./localDb";
 import {
   LayoutDashboard,
   Users,
@@ -65,23 +65,25 @@ export interface HeaderSearchConfig {
   title?: string;
 }
 
-const CLEAN_RESET_KEY = "force_reset_clean_user_v9";
+const CLEAN_RESET_KEY = "force_reset_clean_user_v10";
 
-function ensureCleanResetOnce() {
-  if (typeof window === "undefined") return;
+function ensureCleanResetOnce(): boolean {
+  if (typeof window === "undefined") return false;
   try {
     if (localStorage.getItem(CLEAN_RESET_KEY) !== "true") {
       localStorage.clear();
       localStorage.setItem(CLEAN_RESET_KEY, "true");
+      return true;
     }
   } catch {
     // Ignore storage access errors
   }
+  return false;
 }
 
 export default function App() {
   // Run one-time wipe synchronously before any state or child component reads localStorage
-  ensureCleanResetOnce();
+  const [didCleanReset] = useState<boolean>(() => ensureCleanResetOnce());
 
   // Navigation
   const [activeTab, setActiveTab] = useState<"dashboard" | "members_profile" | "income" | "operating" | "settings">("dashboard");
@@ -180,6 +182,11 @@ export default function App() {
     return saved ? JSON.parse(saved) : [];
   });
 
+  const [initialImports, setInitialImports] = useState<InitialImportBatch[]>(() => {
+    const saved = localStorage.getItem("prasat_v3_initial_imports");
+    return saved ? JSON.parse(saved) : [];
+  });
+
   const logAction = (action: string, details: string) => {
     const newLog: AuditLog = {
       id: Date.now().toString() + Math.random().toString(36).substring(7),
@@ -238,6 +245,7 @@ export default function App() {
     setOp2565([]);
     setSettings(defaultSettings);
     setAuditLogs([]);
+    setInitialImports([]);
     setDarkMode(false);
   }, []);
 
@@ -252,6 +260,9 @@ export default function App() {
     if (dbHydratedRef.current) return;
     dbHydratedRef.current = true;
     (async () => {
+      if (didCleanReset) {
+        await dbClearLocalOnly();
+      }
       const serverDb = await dbGetAllFromServer();
       if (serverDb && Object.keys(serverDb).length > 0) {
         if (Array.isArray(serverDb.prasat_v3_members)) setMembers(serverDb.prasat_v3_members as Member[]);
@@ -265,6 +276,7 @@ export default function App() {
           setSettings({ ...defaultSettings, ...v, meetingDates: v.meetingDates || {} });
         }
         if (Array.isArray(serverDb.prasat_v3_auditlogs)) setAuditLogs(serverDb.prasat_v3_auditlogs as AuditLog[]);
+        if (Array.isArray(serverDb.prasat_v3_initial_imports)) setInitialImports(serverDb.prasat_v3_initial_imports as InitialImportBatch[]);
         setIsDbHydrated(true);
         return;
       }
@@ -300,6 +312,10 @@ export default function App() {
       if (!localStorage.getItem("prasat_v3_auditlogs")) {
         const v = await dbGet<AuditLog[]>("prasat_v3_auditlogs");
         if (v && v.length > 0) setAuditLogs(v);
+      }
+      if (!localStorage.getItem("prasat_v3_initial_imports")) {
+        const v = await dbGet<InitialImportBatch[]>("prasat_v3_initial_imports");
+        if (v && v.length > 0) setInitialImports(v);
       }
       setIsDbHydrated(true);
     })();
@@ -450,6 +466,11 @@ export default function App() {
     localStorage.setItem("prasat_v3_auditlogs", JSON.stringify(auditLogs));
     if (isDbHydrated) void dbSet("prasat_v3_auditlogs", auditLogs);
   }, [auditLogs, isDbHydrated]);
+
+  useEffect(() => {
+    localStorage.setItem("prasat_v3_initial_imports", JSON.stringify(initialImports));
+    if (isDbHydrated) void dbSet("prasat_v3_initial_imports", initialImports);
+  }, [initialImports, isDbHydrated]);
 
   useEffect(() => {
     localStorage.setItem("prasat_v3_darkmode", String(darkMode));
@@ -1201,12 +1222,15 @@ export default function App() {
               members={members}
               setMembers={setMembers}
               expenses={expenses}
+              setExpenses={setExpenses}
               auditLogs={auditLogs}
               logAction={logAction}
               buildAllMonthPdf={buildAllMonthPdf}
               buildMeetingPackPdf={buildMeetingPackPdf}
               buildUpdatedPackPdf={buildUpdatedPackPdf}
               registerHeaderPrint={registerHeaderPrint}
+              initialImports={initialImports}
+              setInitialImports={setInitialImports}
             />
           )}
         </main>
